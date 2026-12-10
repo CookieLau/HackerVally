@@ -728,15 +728,21 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
               booth: b,
             });
             if (isSupabaseConfigured && supabase) {
-              void supabase
-                .from('booths')
-                .update({
-                  owner_name: b.ownerName,
-                  owner_email: b.ownerEmail ?? null,
-                  owner_avatar: b.ownerAvatar,
-                  updated_at: b.updatedAt,
-                })
-                .eq('id', b.id);
+              void (async () => {
+                try {
+                  await supabase
+                    .from('booths')
+                    .update({
+                      owner_name: b.ownerName,
+                      owner_email: b.ownerEmail ?? null,
+                      owner_avatar: b.ownerAvatar,
+                      updated_at: b.updatedAt,
+                    })
+                    .eq('id', b.id);
+                } catch {
+                  // Ignore remote sync error when schema is unavailable.
+                }
+              })();
             }
           }
         }
@@ -874,15 +880,19 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
 
         if (isSupabaseConfigured && supabase) {
           void (async () => {
-            const { error: likeErr } = await supabase
-              .from('booth_likes')
-              .insert({ booth_id: boothId, guest_id: guestRef.current.id });
+            try {
+              const { error: likeErr } = await supabase
+                .from('booth_likes')
+                .insert({ booth_id: boothId, guest_id: guestRef.current.id });
 
-            if (!likeErr) {
-              await supabase
-                .from('booths')
-                .update({ likes_count: nextLikesCount })
-                .eq('id', boothId);
+              if (!likeErr) {
+                await supabase
+                  .from('booths')
+                  .update({ likes_count: nextLikesCount })
+                  .eq('id', boothId);
+              }
+            } catch {
+              // Ignore remote like sync error; local state already persisted.
             }
           })();
         }
@@ -990,29 +1000,35 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
       };
 
       if (isSupabaseConfigured && supabase) {
-        const { data, error } = await supabase
-          .from('booths')
-          .upsert(toDbBooth(booth), { onConflict: 'id' })
-          .select()
-          .single();
+        try {
+          const { data, error } = await supabase
+            .from('booths')
+            .upsert(toDbBooth(booth), { onConflict: 'id' })
+            .select()
+            .single();
 
-        if (error) {
-          return { error: error.message || 'Failed to save booth to Supabase' };
-        }
-        if (data) {
-          const saved = mapDbBooth(data as DbBoothRow);
-          setBooths((prev) => {
-            const next = mergeBoothLists(prev, [saved]);
-            boothsRef.current = next;
-            writeStoredBooths(next);
-            return next;
-          });
-          postBroadcast({
-            type: 'booth-upsert',
-            tabId: tabIdRef.current,
-            booth: saved,
-          });
-          return { booth: saved };
+          if (error) {
+            if (error.code === '23505') {
+              return { error: 'This booth slot was just claimed by someone else' };
+            }
+            // Fall through to localStorage + BroadcastChannel if table/schema or network is unavailable.
+          } else if (data) {
+            const saved = mapDbBooth(data as DbBoothRow);
+            setBooths((prev) => {
+              const next = mergeBoothLists(prev, [saved]);
+              boothsRef.current = next;
+              writeStoredBooths(next);
+              return next;
+            });
+            postBroadcast({
+              type: 'booth-upsert',
+              tabId: tabIdRef.current,
+              booth: saved,
+            });
+            return { booth: saved };
+          }
+        } catch {
+          // Fall through to localStorage + BroadcastChannel on network/client failure.
         }
       }
 
