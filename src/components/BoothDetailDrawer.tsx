@@ -3,10 +3,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
+  AtSign,
   Check,
   Copy,
   ExternalLink,
   Heart,
+  Mail,
   MessageSquare,
   Pencil,
   Send,
@@ -42,6 +44,7 @@ export function BoothDetailDrawer({
   } = useVenue();
 
   const [copied, setCopied] = useState(false);
+  const [copiedContact, setCopiedContact] = useState<'email' | 'social' | null>(null);
   const [commentText, setCommentText] = useState('');
   const [commentWarning, setCommentWarning] = useState<string | null>(null);
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
@@ -53,6 +56,7 @@ export function BoothDetailDrawer({
   useEffect(() => {
     if (!liveBooth) return;
     setCopied(false);
+    setCopiedContact(null);
     setCommentWarning(null);
     setCommentText('');
     void loadComments(liveBooth.id);
@@ -75,13 +79,12 @@ export function BoothDetailDrawer({
   const liked = hasLikedBooth(liveBooth.id);
   const comments = commentsByBooth[liveBooth.id] ?? [];
 
-  const handleCopyShareLink = async () => {
-    const shareUrl = `${window.location.origin}/booth/${liveBooth.id}`;
+  const copyText = async (value: string) => {
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard.writeText(value);
     } catch {
       const textarea = document.createElement('textarea');
-      textarea.value = shareUrl;
+      textarea.value = value;
       textarea.style.position = 'fixed';
       textarea.style.opacity = '0';
       document.body.appendChild(textarea);
@@ -89,9 +92,27 @@ export function BoothDetailDrawer({
       document.execCommand('copy');
       document.body.removeChild(textarea);
     }
+  };
+
+  const handleCopyShareLink = async () => {
+    const shareUrl = `${window.location.origin}/booth/${liveBooth.id}`;
+    await copyText(shareUrl);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2000);
   };
+
+  const handleCopyContact = async (kind: 'email' | 'social', value: string) => {
+    await copyText(value);
+    setCopiedContact(kind);
+    window.setTimeout(() => setCopiedContact(null), 1800);
+  };
+
+  const socialHref = (() => {
+    const raw = (liveBooth.ownerSocial ?? '').trim();
+    if (!raw || raw.startsWith('@') || !raw.includes('.')) return null;
+    const checked = sanitizeDemoUrl(raw);
+    return checked.valid ? checked.url : null;
+  })();
 
   const getModerationMessage = (reason?: string) => {
     switch (reason) {
@@ -272,6 +293,78 @@ export function BoothDetailDrawer({
                 </button>
               )}
             </div>
+
+            {/* Builder Contact Chips */}
+            {(liveBooth.ownerEmail || liveBooth.ownerSocial) && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {liveBooth.ownerEmail && (
+                  <div className="inline-flex max-w-full items-center overflow-hidden rounded-lg border border-white/15 bg-slate-950/70 text-xs text-slate-200">
+                    <a
+                      href={`mailto:${liveBooth.ownerEmail}`}
+                      className="inline-flex min-w-0 items-center gap-1.5 px-2.5 py-1 transition hover:bg-white/10 hover:text-white"
+                    >
+                      <Mail className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                      <span className="truncate">{liveBooth.ownerEmail}</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyContact('email', liveBooth.ownerEmail ?? '')
+                      }
+                      aria-label={tr('Copy email', '复制邮箱')}
+                      className="border-l border-white/15 px-2 py-1 text-slate-300 transition hover:bg-white/10 hover:text-white"
+                    >
+                      {copiedContact === 'email' ? (
+                        <Check className="h-3 w-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                {liveBooth.ownerSocial && (
+                  <div className="inline-flex max-w-full items-center overflow-hidden rounded-lg border border-white/15 bg-slate-950/70 text-xs text-slate-200">
+                    {socialHref ? (
+                      <a
+                        href={socialHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-w-0 items-center gap-1.5 px-2.5 py-1 transition hover:bg-white/10 hover:text-white"
+                      >
+                        <AtSign className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                        <span className="truncate">{liveBooth.ownerSocial}</span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyContact('social', liveBooth.ownerSocial ?? '')
+                        }
+                        className="inline-flex min-w-0 items-center gap-1.5 px-2.5 py-1 transition hover:bg-white/10 hover:text-white"
+                      >
+                        <AtSign className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                        <span className="truncate">{liveBooth.ownerSocial}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyContact('social', liveBooth.ownerSocial ?? '')
+                      }
+                      aria-label={tr('Copy social handle', '复制社交账号')}
+                      className="border-l border-white/15 px-2 py-1 text-slate-300 transition hover:bg-white/10 hover:text-white"
+                    >
+                      {copiedContact === 'social' ? (
+                        <Check className="h-3 w-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Primary CTAs */}

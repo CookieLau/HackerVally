@@ -40,6 +40,7 @@ export function BoothEditModal({
   const [demoUrl, setDemoUrl] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
+  const [ownerSocial, setOwnerSocial] = useState('');
 
   const [isPimping, setIsPimping] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
@@ -56,11 +57,12 @@ export function BoothEditModal({
     setDemoUrl(existingBooth?.demoUrl ?? '');
     setOwnerName(existingBooth?.ownerName ?? guest.name ?? '');
     setOwnerEmail(existingBooth?.ownerEmail ?? guest.email ?? '');
+    setOwnerSocial(existingBooth?.ownerSocial ?? guest.socialHandle ?? '');
     setAiNotice(null);
     setErrorMsg(null);
     setIsPimping(false);
     setIsSaving(false);
-  }, [isOpen, slotIndex, existingBooth, guest.name, guest.email]);
+  }, [isOpen, slotIndex, existingBooth, guest.name, guest.email, guest.socialHandle]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -211,6 +213,7 @@ export function BoothEditModal({
         theme,
         ownerName: ownerName.trim() || guest.name,
         ownerEmail: ownerEmail.trim() || undefined,
+        ownerSocial: ownerSocial.trim() || undefined,
       });
 
       if (result.error || !result.booth) {
@@ -459,7 +462,7 @@ export function BoothEditModal({
             </p>
           </div>
 
-          {/* Optional Builder Name & Email */}
+          {/* Optional Builder Name, Email & Social */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label
@@ -495,6 +498,24 @@ export function BoothEditModal({
                 className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-400"
               />
             </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="booth-owner-social"
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300"
+            >
+              {tr('Social Handle / Link (Optional)', '社交账号 / 链接（选填）')}
+            </label>
+            <input
+              id="booth-owner-social"
+              type="text"
+              maxLength={100}
+              value={ownerSocial}
+              onChange={(e) => setOwnerSocial(e.target.value)}
+              placeholder="@handle or https://github.com/you"
+              className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-400"
+            />
           </div>
 
           {errorMsg && (
