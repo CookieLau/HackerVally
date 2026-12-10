@@ -408,7 +408,12 @@ function mapDbComment(row: DbCommentRow): BoothComment {
   };
 }
 
-const RETIRED_BOOTH_IDS = new Set<string>(['demo-hackervally']);
+const RETIRED_BOOTH_IDS = new Set<string>([
+  'demo-hackervally',
+  'demo-supapulse',
+  'demo-codex-pilot',
+  'demo-stripe-split',
+]);
 
 function readStoredBooths(): Booth[] {
   if (typeof window === 'undefined') return [];
@@ -532,6 +537,16 @@ function mergeBoothLists(...sources: Booth[][]): Booth[] {
       if (!existing) {
         setBoothAtSlot(booth.slotIndex, booth);
         continue;
+      }
+      // Slot 0 (#01 HackerVally) is reserved for quqi-hackervally.
+      if (booth.slotIndex === 0) {
+        if (existing.id === 'quqi-hackervally' && booth.id !== 'quqi-hackervally') {
+          continue;
+        }
+        if (booth.id === 'quqi-hackervally' && existing.id !== 'quqi-hackervally') {
+          setBoothAtSlot(0, booth);
+          continue;
+        }
       }
       // Prefer real booths over seed demo booths in the same slot; otherwise pick newer/higher likes.
       if (existing.isDemo && !booth.isDemo) {
