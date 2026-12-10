@@ -40,6 +40,7 @@ export interface RenderWorldParams {
   selectedSlot: number | null;
   hoveredSlot: number | null;
   hoveredMe: boolean;
+  hoveredStage?: boolean;
   hoveredAvatarKey?: string | null;
   walkTarget: { x: number; y: number; createdAt: number } | null;
 }
@@ -93,6 +94,7 @@ export function renderWorld(params: RenderWorldParams): void {
     selectedSlot,
     hoveredSlot,
     hoveredMe,
+    hoveredStage = false,
     hoveredAvatarKey = null,
     walkTarget,
   } = params;
@@ -115,7 +117,7 @@ export function renderWorld(params: RenderWorldParams): void {
   drawLobbyPlaza(ctx, vt, lang, now);
 
   // 4. North Main Stage
-  drawMainStage(ctx, vt, now);
+  drawMainStage(ctx, vt, now, lang, hoveredStage);
 
   // 5. Expo Booth Grid header & dynamic booth boards
   const boothBySlot = new Map<number, Booth>();
@@ -326,7 +328,13 @@ function drawFloorGrid(
   }
 }
 
-function drawMainStage(ctx: CanvasRenderingContext2D, vt: VenueThemeSpec, now: number): void {
+function drawMainStage(
+  ctx: CanvasRenderingContext2D,
+  vt: VenueThemeSpec,
+  now: number,
+  lang: Language,
+  hoveredStage: boolean
+): void {
   const { x, y, w, h } = STAGE_RECT;
 
   // Ambient stage glow
@@ -457,6 +465,35 @@ function drawMainStage(ctx: CanvasRenderingContext2D, vt: VenueThemeSpec, now: n
     ctx.fillText(sponsor, bx + 22, by + badgeH / 2 + 0.5);
     bx += badgeW + badgeGap;
   }
+
+  // Clickable Event Info & Link pixel pill (bottom-right stage apron, clear of Host bubble & speakers)
+  const infoLabel = lang === 'zh' ? 'ℹ 比赛介绍与官网 ↗' : 'ℹ Event Info & Link ↗';
+  ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+  const infoW = Math.ceil(ctx.measureText(infoLabel).width + 20);
+  const infoH = 22;
+  const infoX = x + w - infoW - 16;
+  const infoY = y + h - 41; // y=171..193: below LED screen (154) & speaker (168), above footlights (202)
+  const infoBg = hoveredStage
+    ? vt.isLight
+      ? '#fde68a'
+      : vt.id === 'retro-pastel'
+        ? '#312e81'
+        : '#14532d'
+    : vt.isLight
+      ? '#fef3c7'
+      : vt.id === 'retro-pastel'
+        ? '#252e54'
+        : '#0b2617';
+
+  pxRect(ctx, infoX + 2, infoY + 2, infoW, infoH, 'rgba(0, 0, 0, 0.35)');
+  pxRect(ctx, infoX, infoY, infoW, infoH, infoBg);
+  ctx.strokeStyle = hoveredStage ? (vt.isLight ? '#92400e' : '#86efac') : vt.stageBorder;
+  ctx.lineWidth = hoveredStage ? 1.5 : 1;
+  ctx.strokeRect(infoX + 0.5, infoY + 0.5, infoW - 1, infoH - 1);
+  ctx.fillStyle = vt.isLight ? '#78350f' : vt.stageSubtext;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(infoLabel, infoX + infoW / 2, infoY + infoH / 2 + 0.5);
 
   // Animated stage front footlights
   const lightCount = 14;
@@ -919,12 +956,13 @@ export function hitTestAvatar(
 }
 
 export type WorldHitResult =
-  | { type: 'me' }
-  | { type: 'booth'; slotIndex: number; booth: Booth | null }
-  | { type: 'ground'; x: number; y: number };
+  | { type: 'me'; kind: 'me' }
+  | { type: 'booth'; kind: 'booth'; slotIndex: number; booth: Booth | null }
+  | { type: 'stage'; kind: 'stage' }
+  | { type: 'ground'; kind: 'ground'; x: number; y: number };
 
 /**
- * Hit-test a world coordinate against own avatar, booth slots (including owner avatar), or ground.
+ * Hit-test a world coordinate against own avatar, booth slots (including owner avatar), stage, or ground.
  */
 export function hitTestWorld(
   worldX: number,
@@ -938,7 +976,7 @@ export function hitTestWorld(
     worldY >= myPosition.y - 46 &&
     worldY <= myPosition.y + 18
   ) {
-    return { type: 'me' };
+    return { type: 'me', kind: 'me' };
   }
 
   const boothBySlot = new Map<number, Booth>();
@@ -967,13 +1005,24 @@ export function hitTestWorld(
       worldY <= rect.standY + 14;
 
     if (insideBoard || insideOwner) {
-      return { type: 'booth', slotIndex, booth };
+      return { type: 'booth', kind: 'booth', slotIndex, booth };
     }
   }
 
-  // 3. Open ground
+  // 3. Check North Main Stage (opens Event Info & Official Link modal)
+  if (
+    worldX >= STAGE_RECT.x &&
+    worldX <= STAGE_RECT.x + STAGE_RECT.w &&
+    worldY >= STAGE_RECT.y &&
+    worldY <= STAGE_RECT.y + STAGE_RECT.h
+  ) {
+    return { type: 'stage', kind: 'stage' };
+  }
+
+  // 4. Open ground
   return {
     type: 'ground',
+    kind: 'ground',
     x: Math.max(24, Math.min(WORLD_WIDTH - 24, worldX)),
     y: Math.max(40, Math.min(worldHeight - 40, worldY)),
   };

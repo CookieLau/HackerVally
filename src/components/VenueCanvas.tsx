@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  STAGE_RECT,
   VENUE_THEMES,
   WORLD_WIDTH,
   getBoothRect,
@@ -37,6 +38,7 @@ export interface VenueCanvasProps {
   onMove: (x: number, y: number, facing: 'left' | 'right', isMoving: boolean) => void;
   onSelectSlot: (slotIndex: number, booth: Booth | null) => void;
   onOpenAvatar: () => void;
+  onOpenStageInfo?: () => void;
   focusSlot?: number | null;
   returnToSlot?: number | null;
 }
@@ -157,6 +159,7 @@ export function VenueCanvas({
   onMove,
   onSelectSlot,
   onOpenAvatar,
+  onOpenStageInfo,
   focusSlot = null,
   returnToSlot = null,
 }: VenueCanvasProps) {
@@ -181,6 +184,7 @@ export function VenueCanvas({
     onMove,
     onSelectSlot,
     onOpenAvatar,
+    onOpenStageInfo,
   });
   propsRef.current = {
     lang,
@@ -193,6 +197,7 @@ export function VenueCanvas({
     onMove,
     onSelectSlot,
     onOpenAvatar,
+    onOpenStageInfo,
   };
 
   // Smooth local physics state
@@ -239,9 +244,15 @@ export function VenueCanvas({
   const keysDownRef = useRef<Set<string>>(new Set());
   const walkTargetRef = useRef<{ x: number; y: number; createdAt: number } | null>(null);
   const walkPhaseRef = useRef(0);
-  const hoverStateRef = useRef<{ slot: number | null; me: boolean; avatarKey: string | null }>({
+  const hoverStateRef = useRef<{
+    slot: number | null;
+    me: boolean;
+    stage: boolean;
+    avatarKey: string | null;
+  }>({
     slot: null,
     me: false,
+    stage: false,
     avatarKey: null,
   });
   const lerpedPlayersRef = useRef<Map<string, OnlinePlayer>>(new Map());
@@ -617,6 +628,7 @@ export function VenueCanvas({
           selectedSlot: curSelectedSlot,
           hoveredSlot: hoverStateRef.current.slot,
           hoveredMe: hoverStateRef.current.me,
+          hoveredStage: hoverStateRef.current.stage,
           hoveredAvatarKey: hoverStateRef.current.avatarKey,
           walkTarget: walkTargetRef.current,
         });
@@ -719,14 +731,22 @@ export function VenueCanvas({
     if (hit.type === 'me') {
       hoverStateRef.current.slot = null;
       hoverStateRef.current.me = true;
+      hoverStateRef.current.stage = false;
       if (!cursorPointer) setCursorPointer(true);
     } else if (hit.type === 'booth') {
       hoverStateRef.current.slot = hit.slotIndex;
       hoverStateRef.current.me = false;
+      hoverStateRef.current.stage = false;
+      if (!cursorPointer) setCursorPointer(true);
+    } else if (hit.type === 'stage') {
+      hoverStateRef.current.slot = null;
+      hoverStateRef.current.me = false;
+      hoverStateRef.current.stage = true;
       if (!cursorPointer) setCursorPointer(true);
     } else {
       hoverStateRef.current.slot = null;
       hoverStateRef.current.me = false;
+      hoverStateRef.current.stage = false;
       const shouldPoint = Boolean(avatarTarget);
       if (cursorPointer !== shouldPoint) setCursorPointer(shouldPoint);
     }
@@ -736,6 +756,7 @@ export function VenueCanvas({
     panDragRef.current = null;
     hoverStateRef.current.slot = null;
     hoverStateRef.current.me = false;
+    hoverStateRef.current.stage = false;
     if (cursorPointer) setCursorPointer(false);
     scheduleHoverClose();
   };
@@ -789,6 +810,17 @@ export function VenueCanvas({
         createdAt: performance.now(),
       };
       propsRef.current.onSelectSlot(hit.slotIndex, hit.booth);
+      return;
+    }
+
+    if (hit.type === 'stage') {
+      setFreeCamera(false);
+      walkTargetRef.current = {
+        x: Math.max(STAGE_RECT.x + 24, Math.min(STAGE_RECT.x + STAGE_RECT.w - 24, world.x)),
+        y: STAGE_RECT.y + STAGE_RECT.h + 12,
+        createdAt: performance.now(),
+      };
+      propsRef.current.onOpenStageInfo?.();
       return;
     }
 

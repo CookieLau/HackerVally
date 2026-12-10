@@ -13,6 +13,11 @@ export const EVENT_CONFIG = {
   venue: 'Lorong AI @ One-North',
   sponsors: ['Supabase', 'Codex', 'Stripe'] as const,
   accessMode: 'open' as const,
+  officialUrl: 'https://supabase.com/builderday/city/singapore',
+  introEn:
+    'A high-energy AI & Postgres builder sprint in Singapore at Lorong AI @ One-North, co-hosted with Supabase, Codex, and Stripe. Ship a live prototype, claim your pixel expo booth, gather cheers, and keep your project card forever.',
+  introZh:
+    '在新加坡 Lorong AI @ One-North 举办的高能 AI × Postgres 黑客松专场（Supabase、Codex 与 Stripe 联合支持）。现场打造可用原型、认领像素展台展示作品、收获点赞互动，并永久留存你的数字展台名片。',
 };
 
 export const WORLD_WIDTH = 1440;
