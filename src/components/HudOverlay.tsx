@@ -14,6 +14,7 @@ import {
 import { PixelAvatarPreview } from '@/components/PixelAvatarPreview';
 import { EVENT_CONFIG, QUICK_EMOJIS, VENUE_THEMES } from '@/lib/constants';
 import { useI18n } from '@/lib/i18n';
+import { sanitizeDemoUrl } from '@/lib/url';
 import { useVenue } from '@/lib/venueStore';
 import type { VenueThemeId } from '@/types';
 
@@ -47,6 +48,8 @@ export function HudTopBar({
   const [draftName, setDraftName] = useState('');
   const [draftEmail, setDraftEmail] = useState('');
   const [draftSocial, setDraftSocial] = useState('');
+  const [draftPersonalUrl, setDraftPersonalUrl] = useState('');
+  const [settingsError, setSettingsError] = useState<string | null>(null);
 
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -80,19 +83,47 @@ export function HudTopBar({
     setDraftName(guest.name ?? '');
     setDraftEmail(guest.email ?? '');
     setDraftSocial(guest.socialHandle ?? '');
+    setDraftPersonalUrl(guest.personalUrl ?? '');
+    setSettingsError(null);
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setSettingsOpen(false);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [settingsOpen, guest.name, guest.email, guest.socialHandle]);
+  }, [
+    settingsOpen,
+    guest.name,
+    guest.email,
+    guest.socialHandle,
+    guest.personalUrl,
+  ]);
 
   const handleSaveSettings = (e: FormEvent) => {
     e.preventDefault();
+    setSettingsError(null);
+
+    let nextPersonalUrl: string | undefined;
+    const rawPersonal = draftPersonalUrl.trim();
+    if (rawPersonal) {
+      const checked = sanitizeDemoUrl(rawPersonal);
+      if (!checked.valid) {
+        setSettingsError(
+          checked.error ??
+            tr(
+              'Please enter a valid Personal Website URL.',
+              '请输入有效的个人网页链接。'
+            )
+        );
+        return;
+      }
+      nextPersonalUrl = checked.url;
+    }
+
     updateGuest({
       name: draftName.trim() || guest.name,
       email: draftEmail.trim() || undefined,
       socialHandle: draftSocial.trim() || undefined,
+      personalUrl: nextPersonalUrl,
     });
     setSettingsOpen(false);
   };
@@ -434,6 +465,30 @@ export function HudTopBar({
                   className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-400"
                 />
               </div>
+
+              <div>
+                <label
+                  htmlFor="settings-personal-url"
+                  className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300"
+                >
+                  {tr('Personal Website (Optional)', '个人网页（选填）')}
+                </label>
+                <input
+                  id="settings-personal-url"
+                  type="text"
+                  maxLength={160}
+                  value={draftPersonalUrl}
+                  onChange={(e) => setDraftPersonalUrl(e.target.value)}
+                  placeholder="https://your-site.com"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 font-mono text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-400"
+                />
+              </div>
+
+              {settingsError && (
+                <p className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                  {settingsError}
+                </p>
+              )}
 
               {/* Venue Theme Selector */}
               <div>

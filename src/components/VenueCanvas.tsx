@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { ExternalLink, Globe } from 'lucide-react';
 import {
   STAGE_RECT,
   VENUE_THEMES,
@@ -167,7 +168,7 @@ export function VenueCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [cursorPointer, setCursorPointer] = useState(false);
   const [hoveredCard, setHoveredCard] = useState<HoveredCardState | null>(null);
-  const [copiedField, setCopiedField] = useState<'email' | 'social' | null>(null);
+  const [copiedField, setCopiedField] = useState<'email' | 'social' | 'website' | null>(null);
   const [isFreeCamera, setIsFreeCamera] = useState(false);
 
   const vt = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['neon-geek'];
@@ -574,6 +575,7 @@ export function VenueCanvas({
           existing.name = remote.name;
           existing.email = remote.email;
           existing.socialHandle = remote.socialHandle;
+          existing.personalUrl = remote.personalUrl;
           existing.avatar = remote.avatar;
           existing.lastSeen = remote.lastSeen;
         }
@@ -833,7 +835,7 @@ export function VenueCanvas({
     };
   };
 
-  const handleCopy = async (field: 'email' | 'social', value: string) => {
+  const handleCopy = async (field: 'email' | 'social' | 'website', value: string) => {
     try {
       await navigator.clipboard.writeText(value);
       setCopiedField(field);
@@ -846,8 +848,8 @@ export function VenueCanvas({
   };
 
   // Clamp hover card inside container viewport
-  const cardWidth = 264;
-  const cardApproxHeight = 148;
+  const cardWidth = 276;
+  const cardApproxHeight = 176;
   const vw = viewportRef.current.width;
   const vh = viewportRef.current.height;
   const cardLeft = hoveredCard
@@ -862,6 +864,9 @@ export function VenueCanvas({
 
   const socialUrl = hoveredCard?.target.socialHandle
     ? toExternalSocialUrl(hoveredCard.target.socialHandle)
+    : null;
+  const safeWebsite = hoveredCard?.target.website
+    ? toExternalSocialUrl(hoveredCard.target.website)
     : null;
 
   return (
@@ -1012,11 +1017,51 @@ export function VenueCanvas({
               </div>
             )}
 
-            {!hoveredCard.target.email && !hoveredCard.target.socialHandle && (
-              <div className={vt.isLight ? 'text-stone-500' : 'text-slate-400'}>
-                {lang === 'zh' ? '暂未绑定联系方式' : 'No contact shared yet'}
+            {safeWebsite && (
+              <div className="flex items-center justify-between gap-2">
+                <a
+                  href={safeWebsite}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`inline-flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 transition ${
+                    vt.isLight
+                      ? 'border-amber-700/25 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                      : 'border-emerald-500/35 bg-emerald-950/50 text-emerald-300 hover:bg-emerald-900/60'
+                  }`}
+                >
+                  <Globe className="h-3 w-3 shrink-0" />
+                  <span className="truncate">
+                    {hoveredCard.target.website}
+                  </span>
+                  <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => handleCopy('website', safeWebsite)}
+                  className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                    vt.isLight
+                      ? 'bg-stone-200/80 text-stone-800 hover:bg-stone-300'
+                      : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
+                >
+                  {copiedField === 'website'
+                    ? lang === 'zh'
+                      ? '已复制'
+                      : 'Copied!'
+                    : lang === 'zh'
+                      ? '复制'
+                      : 'Copy'}
+                </button>
               </div>
             )}
+
+            {!hoveredCard.target.email &&
+              !hoveredCard.target.socialHandle &&
+              !safeWebsite && (
+                <div className={vt.isLight ? 'text-stone-500' : 'text-slate-400'}>
+                  {lang === 'zh' ? '暂未绑定联系方式' : 'No contact shared yet'}
+                </div>
+              )}
           </div>
         </div>
       )}

@@ -878,6 +878,7 @@ export interface HoveredAvatarTarget {
   avatar: AvatarConfig;
   email?: string;
   socialHandle?: string;
+  website?: string;
   boothBadge?: string;
   worldX: number;
   worldY: number;
@@ -920,6 +921,7 @@ export function hitTestAvatar(
         avatar: player.avatar,
         email: player.email || ownedBooth?.ownerEmail,
         socialHandle: player.socialHandle || ownedBooth?.ownerSocial,
+        website: player.personalUrl || ownedBooth?.ownerWebsite,
         boothBadge: slotStr,
         worldX: player.x,
         worldY: player.y,
@@ -945,6 +947,7 @@ export function hitTestAvatar(
         avatar: isMe ? guest.avatar : booth.ownerAvatar,
         email: isMe ? guest.email || booth.ownerEmail : booth.ownerEmail,
         socialHandle: isMe ? guest.socialHandle || booth.ownerSocial : booth.ownerSocial,
+        website: isMe ? guest.personalUrl || booth.ownerWebsite : booth.ownerWebsite,
         boothBadge: `#${String(booth.slotIndex + 1).padStart(2, '0')} · ${booth.projectName}`,
         worldX: rect.standX,
         worldY: rect.standY,

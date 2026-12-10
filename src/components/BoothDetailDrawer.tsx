@@ -8,8 +8,10 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Code2,
   Copy,
   ExternalLink,
+  Globe,
   Heart,
   ImagePlus,
   Mail,
@@ -112,7 +114,7 @@ export function BoothDetailDrawer({
   } = useVenue();
 
   const [copied, setCopied] = useState(false);
-  const [copiedContact, setCopiedContact] = useState<'email' | 'social' | null>(null);
+  const [copiedContact, setCopiedContact] = useState<'email' | 'social' | 'website' | null>(null);
   const [commentText, setCommentText] = useState('');
   const [commentWarning, setCommentWarning] = useState<string | null>(null);
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
@@ -205,11 +207,24 @@ export function BoothDetailDrawer({
     window.setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleCopyContact = async (kind: 'email' | 'social', value: string) => {
+  const handleCopyContact = async (
+    kind: 'email' | 'social' | 'website',
+    value: string
+  ) => {
     await copyText(value);
     setCopiedContact(kind);
     window.setTimeout(() => setCopiedContact(null), 1800);
   };
+
+  const safeWebsiteUrl = liveBooth.websiteUrl
+    ? sanitizeDemoUrl(liveBooth.websiteUrl)
+    : null;
+  const safeGithubUrl = liveBooth.githubUrl
+    ? sanitizeDemoUrl(liveBooth.githubUrl)
+    : null;
+  const safeOwnerWebsite = liveBooth.ownerWebsite
+    ? sanitizeDemoUrl(liveBooth.ownerWebsite)
+    : null;
 
   const socialHref = (() => {
     const raw = (liveBooth.ownerSocial ?? '').trim();
@@ -456,6 +471,30 @@ export function BoothDetailDrawer({
                 </button>
               )}
 
+              {safeWebsiteUrl?.valid && (
+                <a
+                  href={safeWebsiteUrl.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition sm:text-sm ${secondaryBtnClass}`}
+                >
+                  <Globe className="h-4 w-4 shrink-0 text-emerald-500" />
+                  <span>{tr('Website', '项目官网')}</span>
+                </a>
+              )}
+
+              {safeGithubUrl?.valid && (
+                <a
+                  href={safeGithubUrl.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition sm:text-sm ${secondaryBtnClass}`}
+                >
+                  <Code2 className="h-4 w-4 shrink-0 text-purple-400" />
+                  <span>GitHub</span>
+                </a>
+              )}
+
               <button
                 type="button"
                 onClick={handleCopyShareLink}
@@ -529,7 +568,9 @@ export function BoothDetailDrawer({
               </div>
             </div>
 
-            {(liveBooth.ownerEmail || liveBooth.ownerSocial) && (
+            {(liveBooth.ownerEmail ||
+              liveBooth.ownerSocial ||
+              safeOwnerWebsite?.valid) && (
               <div className="flex flex-wrap items-center gap-2">
                 {liveBooth.ownerEmail && (
                   <div
@@ -610,6 +651,46 @@ export function BoothDetailDrawer({
                       }`}
                     >
                       {copiedContact === 'social' ? (
+                        <Check className="h-3 w-3 text-emerald-500" />
+                      ) : (
+                        <Copy className="h-3 w-3 opacity-75" />
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                {safeOwnerWebsite?.valid && (
+                  <div
+                    className={`inline-flex max-w-full items-center overflow-hidden rounded-lg border text-xs ${
+                      isLight
+                        ? 'border-stone-300 bg-white text-stone-700'
+                        : 'border-slate-700 bg-slate-950/80 text-slate-200'
+                    }`}
+                  >
+                    <a
+                      href={safeOwnerWebsite.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-w-0 items-center gap-1.5 px-2.5 py-1 transition hover:opacity-80"
+                    >
+                      <Globe className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      <span className="truncate">
+                        {tr('Personal Site', '个人主页')}
+                      </span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyContact('website', safeOwnerWebsite.url)
+                      }
+                      aria-label={tr('Copy personal website', '复制个人网页')}
+                      className={`border-l px-2 py-1 transition ${
+                        isLight
+                          ? 'border-stone-200 hover:bg-stone-100'
+                          : 'border-slate-800 hover:bg-slate-800'
+                      }`}
+                    >
+                      {copiedContact === 'website' ? (
                         <Check className="h-3 w-3 text-emerald-500" />
                       ) : (
                         <Copy className="h-3 w-3 opacity-75" />
