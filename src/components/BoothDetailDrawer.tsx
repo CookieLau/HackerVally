@@ -459,7 +459,7 @@ export function BoothDetailDrawer({
                   className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-md transition hover:bg-emerald-400"
                 >
                   <ExternalLink className="h-4 w-4 shrink-0" />
-                  <span>{tr('Launch Live Demo', '打开在线 Demo')}</span>
+                  <span>{tr('Live Website', '在线网站')}</span>
                 </a>
               ) : (
                 <button
@@ -480,7 +480,7 @@ export function BoothDetailDrawer({
                   className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition sm:text-sm ${secondaryBtnClass}`}
                 >
                   <Globe className="h-4 w-4 shrink-0 text-emerald-500" />
-                  <span>{tr('Website', '项目官网')}</span>
+                  <span>{tr('Project Link', '项目链接')}</span>
                 </a>
               )}
 

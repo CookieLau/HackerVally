@@ -405,7 +405,7 @@ export function BoothShareCard({ boothId }: BoothShareCardProps) {
                         style={{ backgroundColor: theme.primary }}
                       >
                         <ExternalLink className="w-4 h-4" />
-                        <span>{tr('Launch Live Demo', '打开在线 Demo')}</span>
+                        <span>{tr('Live Website', '在线网站')}</span>
                       </a>
                     ) : (
                       <button
@@ -426,7 +426,7 @@ export function BoothShareCard({ boothId }: BoothShareCardProps) {
                         className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-100 hover:border-emerald-400/60 hover:text-emerald-300 transition-colors"
                       >
                         <Globe className="w-4 h-4 text-emerald-400" />
-                        <span>{tr('Website', '项目官网')}</span>
+                        <span>{tr('Project Link', '项目链接')}</span>
                       </a>
                     )}
 

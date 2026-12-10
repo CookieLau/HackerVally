@@ -387,8 +387,8 @@ export function BoothEditModal({
       if (!check.valid) {
         setErrorMsg(
           tr(
-            `Project Website URL is invalid: ${check.error ?? 'use http(s)://'}`,
-            `项目官网链接无效：${check.error ?? '请使用 http(s)://'}`
+            `Project Link URL is invalid: ${check.error ?? 'use http(s)://'}`,
+            `项目链接无效：${check.error ?? '请使用 http(s)://'}`
           )
         );
         return;
@@ -674,7 +674,7 @@ export function BoothEditModal({
               htmlFor="booth-demo-url"
               className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300"
             >
-              {tr('Live Demo / Repo URL *', '在线 Demo / 项目链接 *')}
+              {tr('Live Website URL *', '在线网站链接 *')}
             </label>
             <input
               id="booth-demo-url"
@@ -700,7 +700,7 @@ export function BoothEditModal({
                 htmlFor="booth-website-url"
                 className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300"
               >
-                {tr('Project Website (Optional)', '项目官网（选填）')}
+                {tr('Project Link / Submission Page (Optional)', '项目链接 / 参赛页（选填）')}
               </label>
               <input
                 id="booth-website-url"
