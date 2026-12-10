@@ -6,7 +6,6 @@ import {
   ImagePlus,
   Link2,
   Loader2,
-  Sparkles,
   Trash2,
   Video,
   X,
@@ -28,10 +27,6 @@ export interface BoothEditModalProps {
 const THEME_LIST = Object.values(BOOTH_THEMES);
 const MAX_MEDIA_ITEMS = 6;
 const MAX_VIDEO_BYTES = 8 * 1024 * 1024; // 8 MB hard limit (recommend <= 6 MB)
-
-function isValidThemeId(value: unknown): value is BoothThemeId {
-  return typeof value === 'string' && value in BOOTH_THEMES;
-}
 
 function makeMediaId(): string {
   return `media-${Math.random().toString(36).slice(2, 9)}-${Date.now().toString(36)}`;
@@ -99,9 +94,12 @@ export function BoothEditModal({
   const [tags, setTags] = useState<string[]>([]);
   const [tagDraft, setTagDraft] = useState('');
   const [demoUrl, setDemoUrl] = useState('');
+  const [websiteUrl, setWebsiteUrl] = useState('');
+  const [githubUrl, setGithubUrl] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerSocial, setOwnerSocial] = useState('');
+  const [ownerWebsite, setOwnerWebsite] = useState('');
 
   const [media, setMedia] = useState<BoothMediaItem[]>([]);
   const [mediaUrlType, setMediaUrlType] = useState<'image' | 'video'>('image');
@@ -111,8 +109,6 @@ export function BoothEditModal({
 
   const [highlights, setHighlights] = useState<string[]>(['', '', '']);
 
-  const [isPimping, setIsPimping] = useState(false);
-  const [aiNotice, setAiNotice] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -124,9 +120,12 @@ export function BoothEditModal({
     setTags(existingBooth?.tags ? existingBooth.tags.slice(0, 3) : []);
     setTagDraft('');
     setDemoUrl(existingBooth?.demoUrl ?? '');
+    setWebsiteUrl(existingBooth?.websiteUrl ?? '');
+    setGithubUrl(existingBooth?.githubUrl ?? '');
     setOwnerName(existingBooth?.ownerName ?? guest.name ?? '');
     setOwnerEmail(existingBooth?.ownerEmail ?? guest.email ?? '');
     setOwnerSocial(existingBooth?.ownerSocial ?? guest.socialHandle ?? '');
+    setOwnerWebsite(existingBooth?.ownerWebsite ?? guest.personalUrl ?? '');
 
     setMedia(existingBooth?.media ? existingBooth.media.slice(0, MAX_MEDIA_ITEMS) : []);
     setMediaUrlType('image');
@@ -141,11 +140,17 @@ export function BoothEditModal({
       existingHighlights[2] ?? '',
     ]);
 
-    setAiNotice(null);
     setErrorMsg(null);
-    setIsPimping(false);
     setIsSaving(false);
-  }, [isOpen, slotIndex, existingBooth, guest.name, guest.email, guest.socialHandle]);
+  }, [
+    isOpen,
+    slotIndex,
+    existingBooth,
+    guest.name,
+    guest.email,
+    guest.socialHandle,
+    guest.personalUrl,
+  ]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -346,56 +351,6 @@ export function BoothEditModal({
     setMedia((prev) => prev.filter((item) => item.id !== id));
   };
 
-  const handleAiPimp = async () => {
-    setAiNotice(null);
-    setErrorMsg(null);
-    setIsPimping(true);
-    try {
-      const response = await fetch('/api/ai/pimp-booth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          projectName: projectName.trim(),
-          tagline: tagline.trim(),
-          language: lang,
-        }),
-      });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      const data = (await response.json()) as {
-        tagline?: unknown;
-        theme?: unknown;
-        tags?: unknown;
-      };
-      if (typeof data.tagline === 'string' && data.tagline.trim()) {
-        setTagline(data.tagline.trim().slice(0, 140));
-      }
-      if (isValidThemeId(data.theme)) {
-        setTheme(data.theme);
-      }
-      if (Array.isArray(data.tags)) {
-        const cleanTags = data.tags
-          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-          .map((item) => item.trim().slice(0, 24))
-          .slice(0, 3);
-        if (cleanTags.length > 0) {
-          setTags(cleanTags);
-          setTagDraft('');
-        }
-      }
-    } catch {
-      setAiNotice(
-        tr(
-          'AI polish is unavailable right now — you can keep editing manually.',
-          'AI 装修暂时不可用，你可以继续手动编辑。'
-        )
-      );
-    } finally {
-      setIsPimping(false);
-    }
-  };
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -426,6 +381,51 @@ export function BoothEditModal({
       return;
     }
 
+    let cleanWebsiteUrl: string | undefined;
+    if (websiteUrl.trim()) {
+      const check = sanitizeDemoUrl(websiteUrl);
+      if (!check.valid) {
+        setErrorMsg(
+          tr(
+            `Project Website URL is invalid: ${check.error ?? 'use http(s)://'}`,
+            `项目官网链接无效：${check.error ?? '请使用 http(s)://'}`
+          )
+        );
+        return;
+      }
+      cleanWebsiteUrl = check.url;
+    }
+
+    let cleanGithubUrl: string | undefined;
+    if (githubUrl.trim()) {
+      const check = sanitizeDemoUrl(githubUrl);
+      if (!check.valid) {
+        setErrorMsg(
+          tr(
+            `GitHub URL is invalid: ${check.error ?? 'use http(s)://'}`,
+            `GitHub 链接无效：${check.error ?? '请使用 http(s)://'}`
+          )
+        );
+        return;
+      }
+      cleanGithubUrl = check.url;
+    }
+
+    let cleanOwnerWebsite: string | undefined;
+    if (ownerWebsite.trim()) {
+      const check = sanitizeDemoUrl(ownerWebsite);
+      if (!check.valid) {
+        setErrorMsg(
+          tr(
+            `Personal Site URL is invalid: ${check.error ?? 'use http(s)://'}`,
+            `个人网页链接无效：${check.error ?? '请使用 http(s)://'}`
+          )
+        );
+        return;
+      }
+      cleanOwnerWebsite = check.url;
+    }
+
     const finalTags = mergeTagDraft(tags, tagDraft);
     const cleanedHighlights = highlights
       .map((item) => item.trim())
@@ -440,6 +440,9 @@ export function BoothEditModal({
       .slice(0, MAX_MEDIA_ITEMS);
 
     setDemoUrl(urlCheck.url);
+    if (cleanWebsiteUrl) setWebsiteUrl(cleanWebsiteUrl);
+    if (cleanGithubUrl) setGithubUrl(cleanGithubUrl);
+    if (cleanOwnerWebsite) setOwnerWebsite(cleanOwnerWebsite);
     setTags(finalTags);
     setTagDraft('');
 
@@ -451,10 +454,13 @@ export function BoothEditModal({
         tagline: trimmedTagline,
         tags: finalTags,
         demoUrl: urlCheck.url,
+        websiteUrl: cleanWebsiteUrl,
+        githubUrl: cleanGithubUrl,
         theme,
         ownerName: ownerName.trim() || guest.name,
         ownerEmail: ownerEmail.trim() || undefined,
         ownerSocial: ownerSocial.trim() || undefined,
+        ownerWebsite: cleanOwnerWebsite,
         media: cleanedMedia,
         highlights: cleanedHighlights,
       });
@@ -564,29 +570,14 @@ export function BoothEditModal({
             </div>
           </div>
 
-          {/* Project Name + AI Pimp */}
+          {/* Project Name */}
           <div>
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <label
-                htmlFor="booth-project-name"
-                className="text-xs font-semibold uppercase tracking-wider text-slate-300"
-              >
-                {tr('Project Name *', '项目名称 *')}
-              </label>
-              <button
-                type="button"
-                onClick={handleAiPimp}
-                disabled={isPimping}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/50 bg-purple-500/15 px-2.5 py-1 text-xs font-semibold text-purple-200 transition hover:bg-purple-500/25 disabled:opacity-60"
-              >
-                {isPimping ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5 text-purple-300" />
-                )}
-                <span>{tr('AI Pimp My Booth', 'AI 一键装修')}</span>
-              </button>
-            </div>
+            <label
+              htmlFor="booth-project-name"
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300"
+            >
+              {tr('Project Name *', '项目名称 *')}
+            </label>
             <input
               id="booth-project-name"
               type="text"
@@ -597,9 +588,6 @@ export function BoothEditModal({
               placeholder={tr('e.g. SupaPulse Realtime', '例如：SupaPulse 实时遥测')}
               className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-400"
             />
-            {aiNotice && (
-              <p className="mt-1.5 text-xs text-amber-300">{aiNotice}</p>
-            )}
           </div>
 
           {/* Tagline */}
@@ -703,6 +691,44 @@ export function BoothEditModal({
                 '若未填写协议头，将自动补全 https://。'
               )}
             </p>
+          </div>
+
+          {/* Optional Project Website & GitHub Repo */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="booth-website-url"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300"
+              >
+                {tr('Project Website (Optional)', '项目官网（选填）')}
+              </label>
+              <input
+                id="booth-website-url"
+                type="text"
+                maxLength={160}
+                value={websiteUrl}
+                onChange={(e) => setWebsiteUrl(e.target.value)}
+                placeholder="https://your-project.com"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 font-mono text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-400"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="booth-github-url"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300"
+              >
+                {tr('GitHub Repo (Optional)', 'GitHub 地址（选填）')}
+              </label>
+              <input
+                id="booth-github-url"
+                type="text"
+                maxLength={160}
+                value={githubUrl}
+                onChange={(e) => setGithubUrl(e.target.value)}
+                placeholder="https://github.com/org/repo"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 font-mono text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-400"
+              />
+            </div>
           </div>
 
           {/* Showcase Media Uploader (up to 6 images & videos) */}
@@ -946,22 +972,41 @@ export function BoothEditModal({
             </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="booth-owner-social"
-              className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300"
-            >
-              {tr('Social Handle / Link (Optional)', '社交账号 / 链接（选填）')}
-            </label>
-            <input
-              id="booth-owner-social"
-              type="text"
-              maxLength={100}
-              value={ownerSocial}
-              onChange={(e) => setOwnerSocial(e.target.value)}
-              placeholder="@handle or https://github.com/you"
-              className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-400"
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="booth-owner-social"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300"
+              >
+                {tr('Social Handle / Link (Optional)', '社交账号 / 链接（选填）')}
+              </label>
+              <input
+                id="booth-owner-social"
+                type="text"
+                maxLength={100}
+                value={ownerSocial}
+                onChange={(e) => setOwnerSocial(e.target.value)}
+                placeholder="@handle or https://github.com/you"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-400"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="booth-owner-website"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300"
+              >
+                {tr('Builder Personal Site (Optional)', '个人网页（选填）')}
+              </label>
+              <input
+                id="booth-owner-website"
+                type="text"
+                maxLength={160}
+                value={ownerWebsite}
+                onChange={(e) => setOwnerWebsite(e.target.value)}
+                placeholder="https://your-site.com"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 font-mono text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-400"
+              />
+            </div>
           </div>
 
           {errorMsg && (
