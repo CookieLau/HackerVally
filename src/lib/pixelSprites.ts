@@ -44,6 +44,7 @@ export interface DrawQAvatarOptions {
   isHovered?: boolean;
   isHost?: boolean;
   speechBubble?: string;
+  speechBubblePlacement?: 'top' | 'right';
 }
 
 /**
@@ -64,6 +65,7 @@ export function drawQAvatar(ctx: CanvasRenderingContext2D, opts: DrawQAvatarOpti
     isHovered = false,
     isHost = false,
     speechBubble,
+    speechBubblePlacement = 'top',
   } = opts;
 
   const p = 2 * scale; // 1 sprite pixel = 2px world unit at scale 1
@@ -243,7 +245,11 @@ export function drawQAvatar(ctx: CanvasRenderingContext2D, opts: DrawQAvatarOpti
 
   // --- SPEECH BUBBLE (HOST NPC) ---
   if (speechBubble) {
-    drawSpeechBubble(ctx, cx, headY - 5 * p, speechBubble, '#22c55e');
+    if (speechBubblePlacement === 'right') {
+      drawSpeechBubble(ctx, headX + headW + 4, headY + 4.5 * p, speechBubble, '#22c55e', 'right');
+    } else {
+      drawSpeechBubble(ctx, cx, headY - 5 * p, speechBubble, '#22c55e', 'top');
+    }
   }
 
   ctx.restore();
@@ -350,7 +356,8 @@ export function drawSpeechBubble(
   anchorX: number,
   anchorY: number,
   text: string,
-  accentColor = '#22c55e'
+  accentColor = '#22c55e',
+  placement: 'top' | 'right' = 'top'
 ): void {
   ctx.save();
   ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
@@ -358,8 +365,14 @@ export function drawSpeechBubble(
   const padX = 10;
   const bubbleW = Math.min(340, Math.ceil(metrics.width + padX * 2));
   const bubbleH = 24;
-  const bx = Math.round(anchorX - bubbleW / 2);
-  const by = Math.round(anchorY - bubbleH - 8);
+  const bx =
+    placement === 'right'
+      ? Math.round(anchorX + 10)
+      : Math.round(anchorX - bubbleW / 2);
+  const by =
+    placement === 'right'
+      ? Math.round(anchorY - bubbleH / 2)
+      : Math.round(anchorY - bubbleH - 8);
 
   // Drop shadow
   ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
@@ -375,17 +388,27 @@ export function drawSpeechBubble(
   ctx.strokeRect(bx + 0.5, by + 0.5, bubbleW - 1, bubbleH - 1);
 
   // Pixel pointer tail
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(Math.round(anchorX - 4), by + bubbleH - 1, 8, 4);
-  ctx.fillStyle = accentColor;
-  ctx.fillRect(Math.round(anchorX - 5), by + bubbleH, 2, 3);
-  ctx.fillRect(Math.round(anchorX + 3), by + bubbleH, 2, 3);
-  ctx.fillRect(Math.round(anchorX - 3), by + bubbleH + 3, 6, 2);
+  if (placement === 'right') {
+    const py = Math.round(anchorY);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(bx - 4, py - 4, 5, 8);
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(bx - 3, py - 5, 3, 2);
+    ctx.fillRect(bx - 3, py + 3, 3, 2);
+    ctx.fillRect(bx - 6, py - 3, 2, 6);
+  } else {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(Math.round(anchorX - 4), by + bubbleH - 1, 8, 4);
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(Math.round(anchorX - 5), by + bubbleH, 2, 3);
+    ctx.fillRect(Math.round(anchorX + 3), by + bubbleH, 2, 3);
+    ctx.fillRect(Math.round(anchorX - 3), by + bubbleH + 3, 6, 2);
+  }
 
   // Text
   ctx.fillStyle = '#f8fafc';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, anchorX, by + bubbleH / 2 + 0.5, bubbleW - padX * 2);
+  ctx.fillText(text, bx + bubbleW / 2, by + bubbleH / 2 + 0.5, bubbleW - padX * 2);
   ctx.restore();
 }

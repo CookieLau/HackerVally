@@ -140,9 +140,9 @@ export function renderWorld(params: RenderWorldParams): void {
 
   const characters: CharacterRenderItem[] = [];
 
-  // Host NPC standing center-front on the North Main Stage
-  const hostX = STAGE_RECT.x + STAGE_RECT.w / 2;
-  const hostY = STAGE_RECT.y + STAGE_RECT.h - 14;
+  // Host NPC standing on front-left stage apron so speech bubble sits cleanly below sponsor pills
+  const hostX = STAGE_RECT.x + 120;
+  const hostY = STAGE_RECT.y + STAGE_RECT.h - 10;
   const hostLines = lang === 'zh' ? HOST_LINES_ZH : HOST_LINES_EN;
   const lineIndex = Math.floor(now / 4500) % hostLines.length;
   const hostPhase = (now / 1000) * 3.2;
@@ -154,12 +154,13 @@ export function renderWorld(params: RenderWorldParams): void {
         avatar: HOST_AVATAR,
         x: hostX,
         y: hostY,
-        facing: Math.floor(now / 3000) % 2 === 0 ? 'right' : 'left',
+        facing: 'right',
         isMoving: false,
         walkPhase: hostPhase,
         name: lang === 'zh' ? '活动主持 Host' : 'Stage Host',
         isHost: true,
         speechBubble: hostLines[lineIndex],
+        speechBubblePlacement: 'right',
       }),
   });
 
