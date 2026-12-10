@@ -1,26 +1,91 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   ExternalLink,
   Heart,
+  Image as ImageIcon,
+  Mail,
+  Maximize2,
   MessageSquare,
   Sparkles,
+  X,
 } from 'lucide-react';
 import PixelAvatarPreview from '@/components/PixelAvatarPreview';
 import { BOOTH_THEMES, EVENT_CONFIG } from '@/lib/constants';
 import { useI18n } from '@/lib/i18n';
 import { sanitizeDemoUrl } from '@/lib/url';
 import { useVenue } from '@/lib/venueStore';
-import type { Booth } from '@/types';
+import type { Booth, BoothMediaItem } from '@/types';
 
 export interface BoothShareCardProps {
   boothId: string;
+}
+
+function isSafeMediaUrl(raw: string, kind: 'image' | 'video'): boolean {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('blob:')) return true;
+  if (kind === 'image' && /^data:image\/(png|jpeg|jpg|gif|webp|svg\+xml)[;,]/i.test(trimmed)) {
+    return true;
+  }
+  if (kind === 'video' && /^data:video\/(mp4|webm|quicktime|ogg)[;,]/i.test(trimmed)) {
+    return true;
+  }
+  return sanitizeDemoUrl(trimmed).valid;
+}
+
+function getVideoEmbedUrl(raw: string): string | null {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return null;
+
+  const safe = sanitizeDemoUrl(trimmed);
+  if (!safe.valid) return null;
+
+  try {
+    const parsed = new URL(safe.url);
+    const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+
+    // YouTube
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.split('/').filter(Boolean)[0];
+      return id ? `https://www.youtube.com/embed/${encodeURIComponent(id)}` : null;
+    }
+    if (host === 'youtube.com' || host === 'm.youtube.com') {
+      if (parsed.pathname.startsWith('/embed/')) {
+        return safe.url;
+      }
+      if (parsed.pathname.startsWith('/shorts/')) {
+        const id = parsed.pathname.split('/')[2];
+        return id ? `https://www.youtube.com/embed/${encodeURIComponent(id)}` : null;
+      }
+      const v = parsed.searchParams.get('v');
+      return v ? `https://www.youtube.com/embed/${encodeURIComponent(v)}` : null;
+    }
+
+    // Loom
+    if (host === 'loom.com') {
+      const match = parsed.pathname.match(/\/(?:share|embed)\/([a-zA-Z0-9]+)/);
+      return match?.[1] ? `https://www.loom.com/embed/${encodeURIComponent(match[1])}` : null;
+    }
+
+    // Vimeo
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const match = parsed.pathname.match(/\/(?:video\/)?(\d+)/);
+      return match?.[1] ? `https://player.vimeo.com/video/${encodeURIComponent(match[1])}` : null;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
 }
 
 export function BoothShareCard({ boothId }: BoothShareCardProps) {
@@ -37,6 +102,8 @@ export function BoothShareCard({ boothId }: BoothShareCardProps) {
   const [fetchedBooth, setFetchedBooth] = useState<Booth | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [lightboxItem, setLightboxItem] = useState<BoothMediaItem | null>(null);
+  const galleryRef = useRef<HTMLDivElement | null>(null);
 
   const liveBooth = useMemo(
     () => booths.find((b) => b.id === boothId) ?? null,
@@ -80,10 +147,25 @@ export function BoothShareCard({ boothId }: BoothShareCardProps) {
     }
   };
 
+  const scrollGallery = (direction: -1 | 1) => {
+    const el = galleryRef.current;
+    if (!el) return;
+    el.scrollBy({ left: direction * 340, behavior: 'smooth' });
+  };
+
   const comments = booth ? commentsByBooth[booth.id] ?? [] : [];
   const theme = booth ? BOOTH_THEMES[booth.theme] ?? BOOTH_THEMES['hacker-green'] : BOOTH_THEMES['hacker-green'];
   const safeUrl = booth ? sanitizeDemoUrl(booth.demoUrl) : { valid: false, url: '' };
   const liked = booth ? hasLikedBooth(booth.id) : false;
+
+  const mediaItems = useMemo(
+    () => (booth?.media ?? []).filter((m) => isSafeMediaUrl(m.url, m.type)),
+    [booth?.media],
+  );
+  const highlights = useMemo(
+    () => (booth?.highlights ?? []).map((h) => h.trim()).filter(Boolean),
+    [booth?.highlights],
+  );
 
   return (
     <div className="hv-grid-bg min-h-screen text-slate-100 flex flex-col">
@@ -110,7 +192,7 @@ export function BoothShareCard({ boothId }: BoothShareCardProps) {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-3xl mx-auto px-4 py-4 sm:py-8 flex flex-col justify-center">
+      <main className="flex-1 w-full max-w-4xl mx-auto px-4 py-4 sm:py-8 flex flex-col justify-center">
         {loading && !booth ? (
           <div className="pixel-card rounded-2xl border border-slate-800 bg-slate-900/90 p-10 text-center">
             <div className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-emerald-400 border-t-transparent mb-3" />
@@ -213,6 +295,20 @@ export function BoothShareCard({ boothId }: BoothShareCardProps) {
                     <span className="rounded bg-slate-800/90 px-2 py-0.5 text-slate-200 font-semibold">
                       {booth.ownerName}
                     </span>
+                    {booth.ownerEmail && (
+                      <a
+                        href={`mailto:${booth.ownerEmail}`}
+                        className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-emerald-500/60 hover:text-emerald-300"
+                      >
+                        <Mail className="w-3 h-3" />
+                        <span>{booth.ownerEmail}</span>
+                      </a>
+                    )}
+                    {booth.ownerSocial && (
+                      <span className="rounded border border-slate-700/80 bg-slate-900 px-2 py-0.5 text-[11px] text-sky-300">
+                        {booth.ownerSocial}
+                      </span>
+                    )}
                   </div>
 
                   <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white break-words">
@@ -259,7 +355,7 @@ export function BoothShareCard({ boothId }: BoothShareCardProps) {
               </div>
 
               {/* Primary CTAs */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 {safeUrl.valid ? (
                   <a
                     href={safeUrl.url}
@@ -290,6 +386,127 @@ export function BoothShareCard({ boothId }: BoothShareCardProps) {
                   <span>{tr('Enter HackerVally Venue', '进入 HackerVally 展厅')}</span>
                 </Link>
               </div>
+
+              {/* App Store-style Showcase Media Gallery */}
+              {mediaItems.length > 0 && (
+                <section className="space-y-3 pt-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="inline-flex items-center gap-2 text-sm font-mono font-bold text-slate-200">
+                      <ImageIcon className="w-4 h-4" style={{ color: theme.primary }} />
+                      <span>
+                        {tr('Product Showcase', '产品演示画廊')} ({mediaItems.length})
+                      </span>
+                    </h2>
+
+                    {mediaItems.length > 1 && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => scrollGallery(-1)}
+                          aria-label={tr('Scroll left', '向左滚动')}
+                          className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:border-emerald-500/60 hover:text-white cursor-pointer"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => scrollGallery(1)}
+                          aria-label={tr('Scroll right', '向右滚动')}
+                          className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:border-emerald-500/60 hover:text-white cursor-pointer"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    ref={galleryRef}
+                    className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory pb-2"
+                  >
+                    {mediaItems.map((item) => {
+                      const embedUrl = item.type === 'video' ? getVideoEmbedUrl(item.url) : null;
+                      return (
+                        <div
+                          key={item.id}
+                          className="snap-start shrink-0 w-[85%] sm:w-[420px] rounded-xl border border-slate-800 bg-slate-950/85 overflow-hidden flex flex-col"
+                        >
+                          <div className="relative aspect-video w-full bg-slate-900">
+                            {item.type === 'image' ? (
+                              <button
+                                type="button"
+                                onClick={() => setLightboxItem(item)}
+                                className="group relative block h-full w-full cursor-zoom-in"
+                              >
+                                <img
+                                  src={item.url}
+                                  alt={item.caption || booth.projectName}
+                                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                                />
+                                <span className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-md bg-slate-950/80 px-2 py-1 text-[11px] font-mono text-slate-200 border border-slate-700/80 opacity-85 group-hover:opacity-100">
+                                  <Maximize2 className="w-3 h-3" />
+                                  <span>{tr('Zoom', '放大')}</span>
+                                </span>
+                              </button>
+                            ) : embedUrl ? (
+                              <iframe
+                                src={embedUrl}
+                                title={item.caption || `${booth.projectName} demo video`}
+                                className="h-full w-full border-0"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                              />
+                            ) : (
+                              <video
+                                src={item.url}
+                                controls
+                                playsInline
+                                className="h-full w-full object-contain bg-black"
+                              />
+                            )}
+                          </div>
+
+                          {item.caption && (
+                            <p className="px-3.5 py-2 text-xs text-slate-300 border-t border-slate-800/80 truncate">
+                              {item.caption}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {/* Key Highlights */}
+              {highlights.length > 0 && (
+                <section className="space-y-3 pt-1">
+                  <h2 className="inline-flex items-center gap-2 text-sm font-mono font-bold text-slate-200">
+                    <Sparkles className="w-4 h-4" style={{ color: theme.primary }} />
+                    <span>{tr('Key Highlights', '核心亮点')}</span>
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {highlights.map((item, idx) => (
+                      <div
+                        key={`${idx}-${item.slice(0, 16)}`}
+                        className="rounded-xl border border-slate-800 bg-slate-950/75 px-3.5 py-3 text-xs sm:text-sm text-slate-200 leading-relaxed flex items-start gap-2.5"
+                      >
+                        <span
+                          className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] font-mono font-bold"
+                          style={{
+                            color: theme.secondary,
+                            backgroundColor: `${theme.bg}`,
+                            border: `1px solid ${theme.border}66`,
+                          }}
+                        >
+                          {idx + 1}
+                        </span>
+                        <span className="break-words">{item}</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               {/* Copy Share Link Row */}
               <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-2.5">
@@ -368,6 +585,38 @@ export function BoothShareCard({ boothId }: BoothShareCardProps) {
           </article>
         )}
       </main>
+
+      {/* Image Lightbox Modal */}
+      {lightboxItem && lightboxItem.type === 'image' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          onClick={() => setLightboxItem(null)}
+        >
+          <div
+            className="relative max-w-5xl w-full max-h-[90vh] flex flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxItem(null)}
+              aria-label={tr('Close preview', '关闭预览')}
+              className="self-end rounded-lg border border-slate-700 bg-slate-900/90 p-2 text-slate-200 hover:border-emerald-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={lightboxItem.url}
+              alt={lightboxItem.caption || booth?.projectName || 'Showcase image'}
+              className="max-h-[78vh] w-auto max-w-full rounded-xl border border-slate-700 object-contain shadow-2xl"
+            />
+            {lightboxItem.caption && (
+              <p className="text-sm text-slate-200 text-center bg-slate-900/80 px-4 py-1.5 rounded-lg border border-slate-800">
+                {lightboxItem.caption}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
