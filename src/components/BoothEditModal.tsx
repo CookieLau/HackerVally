@@ -1,12 +1,21 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
-import { Check, Loader2, Sparkles, X } from 'lucide-react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  Check,
+  ImagePlus,
+  Link2,
+  Loader2,
+  Sparkles,
+  Trash2,
+  Video,
+  X,
+} from 'lucide-react';
 import { BOOTH_THEMES } from '@/lib/constants';
 import { useI18n } from '@/lib/i18n';
 import { sanitizeDemoUrl } from '@/lib/url';
 import { useVenue } from '@/lib/venueStore';
-import type { Booth, BoothThemeId } from '@/types';
+import type { Booth, BoothMediaItem, BoothThemeId } from '@/types';
 
 export interface BoothEditModalProps {
   isOpen: boolean;
@@ -17,9 +26,61 @@ export interface BoothEditModalProps {
 }
 
 const THEME_LIST = Object.values(BOOTH_THEMES);
+const MAX_MEDIA_ITEMS = 6;
+const MAX_VIDEO_BYTES = 8 * 1024 * 1024; // 8 MB hard limit (recommend <= 6 MB)
 
 function isValidThemeId(value: unknown): value is BoothThemeId {
   return typeof value === 'string' && value in BOOTH_THEMES;
+}
+
+function makeMediaId(): string {
+  return `media-${Math.random().toString(36).slice(2, 9)}-${Date.now().toString(36)}`;
+}
+
+async function compressImageFile(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Failed to decode image'));
+      el.src = objectUrl;
+    });
+
+    const maxWidth = 960;
+    const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+    const targetW = Math.max(1, Math.round(img.width * scale));
+    const targetH = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas unavailable');
+    }
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+    return canvas.toDataURL('image/jpeg', 0.78);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Failed to read file'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
 }
 
 export function BoothEditModal({
@@ -42,6 +103,14 @@ export function BoothEditModal({
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerSocial, setOwnerSocial] = useState('');
 
+  const [media, setMedia] = useState<BoothMediaItem[]>([]);
+  const [mediaUrlType, setMediaUrlType] = useState<'image' | 'video'>('image');
+  const [mediaUrlDraft, setMediaUrlDraft] = useState('');
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+  const [isProcessingMedia, setIsProcessingMedia] = useState(false);
+
+  const [highlights, setHighlights] = useState<string[]>(['', '', '']);
+
   const [isPimping, setIsPimping] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -58,6 +127,20 @@ export function BoothEditModal({
     setOwnerName(existingBooth?.ownerName ?? guest.name ?? '');
     setOwnerEmail(existingBooth?.ownerEmail ?? guest.email ?? '');
     setOwnerSocial(existingBooth?.ownerSocial ?? guest.socialHandle ?? '');
+
+    setMedia(existingBooth?.media ? existingBooth.media.slice(0, MAX_MEDIA_ITEMS) : []);
+    setMediaUrlType('image');
+    setMediaUrlDraft('');
+    setMediaNotice(null);
+    setIsProcessingMedia(false);
+
+    const existingHighlights = existingBooth?.highlights ?? [];
+    setHighlights([
+      existingHighlights[0] ?? '',
+      existingHighlights[1] ?? '',
+      existingHighlights[2] ?? '',
+    ]);
+
     setAiNotice(null);
     setErrorMsg(null);
     setIsPimping(false);
@@ -115,6 +198,152 @@ export function BoothEditModal({
 
   const handleRemoveTag = (index: number) => {
     setTags((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleImageFilesChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const remaining = MAX_MEDIA_ITEMS - media.length;
+    if (remaining <= 0) {
+      setMediaNotice(
+        tr(
+          `Maximum ${MAX_MEDIA_ITEMS} showcase media items reached.`,
+          `最多支持上传 ${MAX_MEDIA_ITEMS} 个展示媒体。`
+        )
+      );
+      return;
+    }
+
+    setMediaNotice(null);
+    setIsProcessingMedia(true);
+    try {
+      const selected = files.slice(0, remaining);
+      const created: BoothMediaItem[] = [];
+      for (const file of selected) {
+        const compressed = await compressImageFile(file);
+        created.push({
+          id: makeMediaId(),
+          type: 'image',
+          url: compressed,
+          caption: file.name.replace(/\.[^.]+$/, '').slice(0, 48),
+        });
+      }
+      setMedia((prev) => [...prev, ...created].slice(0, MAX_MEDIA_ITEMS));
+      if (files.length > remaining) {
+        setMediaNotice(
+          tr(
+            `Only the first ${remaining} image(s) were added (max ${MAX_MEDIA_ITEMS} items total).`,
+            `已添加前 ${remaining} 张图片（最多共 ${MAX_MEDIA_ITEMS} 个展示项）。`
+          )
+        );
+      }
+    } catch {
+      setMediaNotice(
+        tr(
+          'Could not process one of the selected images.',
+          '部分图片处理失败，请尝试其他格式。'
+        )
+      );
+    } finally {
+      setIsProcessingMedia(false);
+    }
+  };
+
+  const handleVideoFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (media.length >= MAX_MEDIA_ITEMS) {
+      setMediaNotice(
+        tr(
+          `Maximum ${MAX_MEDIA_ITEMS} showcase media items reached.`,
+          `最多支持上传 ${MAX_MEDIA_ITEMS} 个展示媒体。`
+        )
+      );
+      return;
+    }
+
+    if (file.size > MAX_VIDEO_BYTES) {
+      setMediaNotice(
+        tr(
+          'Video exceeds 8 MB (recommended <= 6 MB). Please paste a YouTube, Loom, or Vimeo URL instead.',
+          '视频文件超过 8 MB（建议 <= 6 MB），请改用 YouTube、Loom 或 Vimeo 视频链接。'
+        )
+      );
+      return;
+    }
+
+    setMediaNotice(null);
+    setIsProcessingMedia(true);
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      setMedia((prev) =>
+        [
+          ...prev,
+          {
+            id: makeMediaId(),
+            type: 'video' as const,
+            url: dataUrl,
+            caption: file.name.replace(/\.[^.]+$/, '').slice(0, 48),
+          },
+        ].slice(0, MAX_MEDIA_ITEMS)
+      );
+    } catch {
+      setMediaNotice(
+        tr('Could not read the selected video file.', '读取视频文件失败，请重试。')
+      );
+    } finally {
+      setIsProcessingMedia(false);
+    }
+  };
+
+  const handleAddMediaUrl = () => {
+    setMediaNotice(null);
+    if (media.length >= MAX_MEDIA_ITEMS) {
+      setMediaNotice(
+        tr(
+          `Maximum ${MAX_MEDIA_ITEMS} showcase media items reached.`,
+          `最多支持上传 ${MAX_MEDIA_ITEMS} 个展示媒体。`
+        )
+      );
+      return;
+    }
+
+    const checked = sanitizeDemoUrl(mediaUrlDraft);
+    if (!checked.valid) {
+      setMediaNotice(
+        checked.error ??
+          tr('Please enter a valid http(s) media URL.', '请输入有效的 http(s) 媒体链接。')
+      );
+      return;
+    }
+
+    setMedia((prev) =>
+      [
+        ...prev,
+        {
+          id: makeMediaId(),
+          type: mediaUrlType,
+          url: checked.url,
+        },
+      ].slice(0, MAX_MEDIA_ITEMS)
+    );
+    setMediaUrlDraft('');
+  };
+
+  const handleUpdateMediaCaption = (id: string, caption: string) => {
+    setMedia((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, caption: caption.slice(0, 60) } : item
+      )
+    );
+  };
+
+  const handleRemoveMedia = (id: string) => {
+    setMedia((prev) => prev.filter((item) => item.id !== id));
   };
 
   const handleAiPimp = async () => {
@@ -198,6 +427,18 @@ export function BoothEditModal({
     }
 
     const finalTags = mergeTagDraft(tags, tagDraft);
+    const cleanedHighlights = highlights
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+
+    const cleanedMedia = media
+      .map((item) => ({
+        ...item,
+        caption: item.caption?.trim() || undefined,
+      }))
+      .slice(0, MAX_MEDIA_ITEMS);
+
     setDemoUrl(urlCheck.url);
     setTags(finalTags);
     setTagDraft('');
@@ -214,6 +455,8 @@ export function BoothEditModal({
         ownerName: ownerName.trim() || guest.name,
         ownerEmail: ownerEmail.trim() || undefined,
         ownerSocial: ownerSocial.trim() || undefined,
+        media: cleanedMedia,
+        highlights: cleanedHighlights,
       });
 
       if (result.error || !result.booth) {
@@ -244,7 +487,7 @@ export function BoothEditModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="booth-edit-title"
-        className="relative max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-emerald-500/35 bg-slate-950 p-5 text-slate-100 shadow-2xl sm:p-6"
+        className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-emerald-500/35 bg-slate-950 p-5 text-slate-100 shadow-2xl sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -264,8 +507,8 @@ export function BoothEditModal({
             </div>
             <p className="mt-1 text-xs text-slate-400">
               {tr(
-                'Publish your hackathon project to the live pixel hall and permanent archive.',
-                '把你的黑客松项目发布到实时像素展厅与永久展台档案。'
+                'Publish your hackathon project with screenshots, demo video, and highlights.',
+                '上传项目截图、演示视频与核心亮点，发布到实时像素展厅与永久展台档案。'
               )}
             </p>
           </div>
@@ -462,6 +705,209 @@ export function BoothEditModal({
             </p>
           </div>
 
+          {/* Showcase Media Uploader (up to 6 images & videos) */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-3.5 sm:p-4">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                  {tr(
+                    'Showcase Media (Screenshots & Demo Video)',
+                    '展台展示媒体（产品截图与演示视频）'
+                  )}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  {tr(
+                    'Images are auto-compressed; video uploads <= 6 MB or paste YouTube/Loom/Vimeo links.',
+                    '截图会自动压缩；视频上传建议 <= 6 MB，或直接粘贴 YouTube/Loom/Vimeo 链接。'
+                  )}
+                </p>
+              </div>
+              <span className="font-mono text-xs text-slate-400">
+                {media.length}/{MAX_MEDIA_ITEMS}
+              </span>
+            </div>
+
+            {/* Upload Buttons + URL Adder */}
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25">
+                <ImagePlus className="h-3.5 w-3.5" />
+                <span>{tr('Upload Images', '上传截图（多选）')}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={isProcessingMedia || media.length >= MAX_MEDIA_ITEMS}
+                  onChange={handleImageFilesChange}
+                  className="hidden"
+                />
+              </label>
+
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-purple-500/40 bg-purple-500/15 px-3 py-1.5 text-xs font-semibold text-purple-200 transition hover:bg-purple-500/25">
+                <Video className="h-3.5 w-3.5" />
+                <span>{tr('Upload Video', '上传视频')}</span>
+                <input
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime"
+                  disabled={isProcessingMedia || media.length >= MAX_MEDIA_ITEMS}
+                  onChange={handleVideoFileChange}
+                  className="hidden"
+                />
+              </label>
+
+              {isProcessingMedia && (
+                <span className="inline-flex items-center gap-1 text-xs text-slate-400">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {tr('Processing...', '处理中...')}
+                </span>
+              )}
+            </div>
+
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              <div className="inline-flex rounded-xl border border-slate-700 bg-slate-950 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setMediaUrlType('image')}
+                  className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                    mediaUrlType === 'image'
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {tr('Image', '图片')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMediaUrlType('video')}
+                  className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                    mediaUrlType === 'video'
+                      ? 'bg-purple-500 text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {tr('Video', '视频')}
+                </button>
+              </div>
+              <input
+                type="text"
+                value={mediaUrlDraft}
+                onChange={(e) => setMediaUrlDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddMediaUrl();
+                  }
+                }}
+                placeholder={
+                  mediaUrlType === 'video'
+                    ? 'https://youtube.com/watch?v=... or loom.com/...'
+                    : 'https://example.com/screenshot.png'
+                }
+                className="min-w-[180px] flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-400"
+              />
+              <button
+                type="button"
+                onClick={handleAddMediaUrl}
+                disabled={media.length >= MAX_MEDIA_ITEMS}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:border-emerald-500/50 disabled:opacity-50"
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                <span>{tr('Add URL', '添加链接')}</span>
+              </button>
+            </div>
+
+            {mediaNotice && (
+              <p className="mt-2 text-xs text-amber-300">{mediaNotice}</p>
+            )}
+
+            {/* Media Thumbnail Strip */}
+            {media.length > 0 && (
+              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {media.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-950/90 p-2"
+                  >
+                    <div className="relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border border-slate-800 bg-slate-900">
+                      {item.type === 'image' ? (
+                        <img
+                          src={item.url}
+                          alt={item.caption || 'Screenshot'}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : /^data:video\/|^blob:/i.test(item.url) ? (
+                        <video
+                          src={item.url}
+                          muted
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-0.5 text-[10px] text-purple-300">
+                          <Video className="h-4 w-4" />
+                          <span>VIDEO</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <input
+                        type="text"
+                        value={item.caption ?? ''}
+                        onChange={(e) =>
+                          handleUpdateMediaCaption(item.id, e.target.value)
+                        }
+                        placeholder={tr('Optional caption...', '可选说明文字...')}
+                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-400"
+                      />
+                      <p className="truncate font-mono text-[10px] text-slate-500">
+                        {item.url.startsWith('data:')
+                          ? item.type === 'image'
+                            ? tr('Uploaded image', '已上传图片')
+                            : tr('Uploaded video', '已上传视频')
+                          : item.url}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveMedia(item.id)}
+                      aria-label={tr('Remove media item', '移除媒体')}
+                      className="shrink-0 rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 transition hover:border-rose-500/50 hover:text-rose-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Key Highlights (up to 3 bullet points) */}
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+              {tr('Key Highlights (up to 3)', '核心亮点（最多 3 条）')}
+            </label>
+            <div className="space-y-2">
+              {highlights.map((val, idx) => (
+                <input
+                  key={idx}
+                  type="text"
+                  maxLength={120}
+                  value={val}
+                  onChange={(e) =>
+                    setHighlights((prev) =>
+                      prev.map((item, i) => (i === idx ? e.target.value : item))
+                    )
+                  }
+                  placeholder={tr(
+                    `Highlight #${idx + 1} (optional)`,
+                    `项目亮点 ${idx + 1}（选填）`
+                  )}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-xs text-white placeholder-slate-500 outline-none transition focus:border-emerald-400 sm:text-sm"
+                />
+              ))}
+            </div>
+          </div>
+
           {/* Optional Builder Name, Email & Social */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
@@ -535,7 +981,7 @@ export function BoothEditModal({
             </button>
             <button
               type="submit"
-              disabled={isSaving}
+              disabled={isSaving || isProcessingMedia}
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
             >
               {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
