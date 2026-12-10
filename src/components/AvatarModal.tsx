@@ -20,6 +20,7 @@ import {
 } from '@/lib/constants';
 import { useI18n } from '@/lib/i18n';
 import { extractAvatarFromImage } from '@/lib/photoToAvatar';
+import { sanitizeDemoUrl } from '@/lib/url';
 import { useVenue } from '@/lib/venueStore';
 import { PixelAvatarPreview } from '@/components/PixelAvatarPreview';
 import type { AvatarAccessory, AvatarConfig } from '@/types';
@@ -43,6 +44,8 @@ export function AvatarModal({ isOpen, onClose }: AvatarModalProps) {
   const [draftAvatar, setDraftAvatar] = useState<AvatarConfig>(guest.avatar);
   const [displayName, setDisplayName] = useState(guest.name);
   const [email, setEmail] = useState(guest.email ?? '');
+  const [personalUrl, setPersonalUrl] = useState(guest.personalUrl ?? '');
+  const [urlError, setUrlError] = useState<string | null>(null);
 
   // Camera & extraction state
   const [cameraActive, setCameraActive] = useState(false);
@@ -75,6 +78,8 @@ export function AvatarModal({ isOpen, onClose }: AvatarModalProps) {
       setDraftAvatar(guest.avatar);
       setDisplayName(guest.name);
       setEmail(guest.email ?? '');
+      setPersonalUrl(guest.personalUrl ?? '');
+      setUrlError(null);
       setCameraError(null);
       setPhotoStatus(null);
       setMode('manual');
@@ -241,9 +246,28 @@ export function AvatarModal({ isOpen, onClose }: AvatarModalProps) {
     e.preventDefault();
     const cleanName = displayName.trim() || guest.name;
     const cleanEmail = email.trim();
+    const rawPersonalUrl = personalUrl.trim();
+    let cleanPersonalUrl: string | undefined;
+
+    if (rawPersonalUrl) {
+      const parsed = sanitizeDemoUrl(rawPersonalUrl);
+      if (!parsed.valid) {
+        setUrlError(
+          tr(
+            parsed.error ?? 'Please enter a valid website URL (e.g. https://your-site.com)',
+            '请输入有效的个人网页地址（例如 https://your-site.com）'
+          )
+        );
+        return;
+      }
+      cleanPersonalUrl = parsed.url;
+    }
+
+    setUrlError(null);
     updateGuest({
       name: cleanName,
       email: cleanEmail ? cleanEmail : undefined,
+      personalUrl: cleanPersonalUrl,
       avatar: draftAvatar,
     });
     stopCamera();
@@ -354,6 +378,29 @@ export function AvatarModal({ isOpen, onClose }: AvatarModalProps) {
                     placeholder={tr('builder@example.com', 'builder@example.com')}
                     className="w-full rounded-lg border border-slate-700 bg-[#090d12] px-3 py-2 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-500"
                   />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    {tr('Personal Website (optional)', '个人网页（选填）')}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={personalUrl}
+                    onChange={(e) => {
+                      setPersonalUrl(e.target.value);
+                      if (urlError) setUrlError(null);
+                    }}
+                    placeholder="https://your-site.com"
+                    className={`w-full rounded-lg border bg-[#090d12] px-3 py-2 text-sm text-white placeholder-slate-500 outline-none transition ${
+                      urlError
+                        ? 'border-amber-500 focus:border-amber-400'
+                        : 'border-slate-700 focus:border-emerald-500'
+                    }`}
+                  />
+                  {urlError && (
+                    <p className="mt-1 text-xs text-amber-300">{urlError}</p>
+                  )}
                 </div>
               </div>
 

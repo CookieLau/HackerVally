@@ -131,23 +131,24 @@ values (
 on conflict (slug) do nothing;
 
 insert into booths (
-  id, event_id, slot_index, owner_guest_id, owner_name, owner_avatar,
+  id, event_id, slot_index, owner_guest_id, owner_name, owner_email, owner_avatar,
   project_name, tagline, tags, demo_url, theme, likes_count, is_demo
 ) values
 (
-  'demo-hackervally',
+  'quqi-hackervally',
   'supabase-builder-day-sg',
   0,
-  'demo-host-1',
-  'Lorong Host',
-  '{"skinColor":"#f1c27d","hairColor":"#1e293b","hoodieColor":"#22c55e","accessory":"glasses"}'::jsonb,
+  'builder-quqi-liu',
+  'Quqi Liu',
+  'cookielau677@gmail.com',
+  '{"skinColor":"#ffdbac","hairColor":"#0f172a","hoodieColor":"#22c55e","accessory":"headphones","socialHandle":"@CookieLau","personalUrl":"https://github.com/CookieLau","websiteUrl":"https://supabase.com/builderday/city/singapore","githubUrl":"https://github.com/CookieLau/HackerVally"}'::jsonb,
   'HackerVally',
-  'Live pixel expo hall & permanent builder archive for tonight''s hackathon.',
-  array['Pixel World', 'Realtime', 'Next.js'],
-  'https://supabase.com',
+  'Multiplayer 2D pixel hackathon venue & App Store-style project archive built live at Lorong AI.',
+  array['Next.js', 'Supabase', 'Pixel World'],
+  'https://github.com/CookieLau/HackerVally',
   'hacker-green',
-  18,
-  true
+  24,
+  false
 ),
 (
   'demo-supapulse',
@@ -155,6 +156,7 @@ insert into booths (
   1,
   'demo-host-2',
   'SupaBot#01',
+  'builders@supabase.io',
   '{"skinColor":"#ffdbac","hairColor":"#f97316","hoodieColor":"#0ea5e9","accessory":"headphones"}'::jsonb,
   'SupaPulse Realtime',
   'Sub-50ms Postgres change-data-capture telemetry for distributed edge apps.',
@@ -170,9 +172,10 @@ insert into booths (
   2,
   'demo-host-3',
   'CodexRunner',
+  'codex-sg@openai.com',
   '{"skinColor":"#c68642","hairColor":"#0f172a","hoodieColor":"#a855f7","accessory":"cap"}'::jsonb,
   'Codex Pair Pilot',
-  'Autonomous spec-to-PR coding agent built for 90-minute hackathon sprints.',
+  'Autonomous spec-to-PR coding agent tuned for 90-minute hackathon sprints.',
   array['Codex', 'Agents', 'DevTools'],
   'https://openai.com/codex',
   'fintech-purple',
@@ -185,9 +188,10 @@ insert into booths (
   3,
   'demo-host-4',
   'PayCraft#88',
+  'devrel-sg@stripe.com',
   '{"skinColor":"#8d5524","hairColor":"#facc15","hoodieColor":"#ec4899","accessory":"crown"}'::jsonb,
   'Stripe Tap Split',
-  'One-tap prize & API cost splitting for hackathon teams across ASEAN.',
+  'One-tap prize & API credit splitting for hackathon teams across ASEAN.',
   array['Stripe', 'Fintech', 'Payments'],
   'https://stripe.com',
   'neon-pink',
