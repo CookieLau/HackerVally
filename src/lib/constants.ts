@@ -3,6 +3,7 @@ import type {
   AvatarAccessory,
   Booth,
   BoothThemeId,
+  HackathonEvent,
   QuickEmoji,
   VenueThemeId,
 } from '@/types';
@@ -20,6 +21,95 @@ export const EVENT_CONFIG = {
   introZh:
     '在新加坡 Lorong AI @ One-North 举办的高能 AI × Postgres 黑客松专场（Supabase、Codex 与 Stripe 联合支持）。现场打造可用原型、认领像素展台展示作品、收获点赞互动，并永久留存你的数字展台名片。',
 };
+
+export const DEMO_LUMA_EMAILS = [
+  {
+    email: 'alex@hackervally.dev',
+    labelEn: 'Alex Chen (2 events)',
+    labelZh: 'Alex Chen（2 个已授权活动）',
+  },
+  {
+    email: 'builder@lorong.ai',
+    labelEn: 'Lorong Builder (SG + ASEAN)',
+    labelZh: 'Lorong Builder（新加坡 + 东盟）',
+  },
+  {
+    email: 'visitor@example.com',
+    labelEn: 'Public Visitor (0 booth grants)',
+    labelZh: '普通访客（无展位认领权限）',
+  },
+] as const;
+
+export const EVENTS_CATALOG: HackathonEvent[] = [
+  {
+    id: 'supabase-builder-day-sg',
+    slug: 'supabase-builder-day-sg',
+    name: 'Supabase Builder Day · Singapore',
+    venue: 'Lorong AI @ One-North',
+    dateLabel: 'Dec 10, 2026 · Live Now',
+    sponsors: ['Supabase', 'Codex', 'Stripe'],
+    accessMode: 'public',
+    officialUrl: 'https://supabase.com/builderday/city/singapore',
+    introEn:
+      'A high-energy AI & Postgres builder sprint in Singapore at Lorong AI @ One-North, co-hosted with Supabase, Codex, and Stripe. Anyone can walk the floor, while verified Luma participants can claim and edit booths.',
+    introZh:
+      '在新加坡 Lorong AI @ One-North 举办的高能 AI × Postgres 黑客松专场（Supabase、Codex 与 Stripe 联合支持）。公开场允许所有人逛展互动，仅已通过 Luma 报名的参赛者可认领与编辑展位。',
+    coverImage: '/showcase/venue-neon.png',
+    accentColor: '#22c55e',
+    eligibleEmails: [
+      'alex@hackervally.dev',
+      'quqi@hackervally.dev',
+      'builder@lorong.ai',
+      'host@lorong.ai',
+      'jenson@builderday.sg',
+      'mabel@builderday.sg',
+    ],
+    isLive: true,
+  },
+  {
+    id: 'ai-agents-hack-sg',
+    slug: 'ai-agents-hack-sg',
+    name: 'AI Agents Weekend · Singapore',
+    venue: 'Block71 @ Ayer Rajah',
+    dateLabel: 'Dec 14, 2026 · Invite / Luma Only',
+    sponsors: ['Codex', 'Supabase'],
+    accessMode: 'participants_only',
+    officialUrl: 'https://lu.ma',
+    introEn:
+      'Closed-door multi-agent hackathon exclusively for registered Luma builders. Verify your Luma email to unlock venue entry and claim a demo slot.',
+    introZh:
+      '仅限 Luma 审核通过的参赛者进入的闭门 Multi-Agent 黑客松专场。需验证受邀 Luma 邮箱方可进入会场并认领展位。',
+    coverImage: '/showcase/venue-daylight.png',
+    accentColor: '#a855f7',
+    eligibleEmails: ['alex@hackervally.dev', 'vip@lorong.ai'],
+    isLive: true,
+  },
+  {
+    id: 'asean-open-builders-2026',
+    slug: 'asean-open-builders-2026',
+    name: 'ASEAN Open Source Builder Fair',
+    venue: 'Virtual Expo · Southeast Asia',
+    dateLabel: 'Archive & Public Showcase',
+    sponsors: ['Supabase', 'Stripe'],
+    accessMode: 'public',
+    officialUrl: 'https://supabase.com/builderday',
+    introEn:
+      'Public open-source community expo hall. Everyone can explore projects and leave cheers, while booth claiming stays locked to listed Luma creators.',
+    introZh:
+      '面向东南亚开源社区的公开成果展厅。所有访客均可自由逛展与点赞留言，但展位认领仅对名单内的 Luma 创作者开放。',
+    coverImage: '/showcase/showcase-modal.png',
+    accentColor: '#f97316',
+    eligibleEmails: ['builder@lorong.ai', 'open@asean.dev'],
+    isLive: false,
+  },
+];
+
+export function getEventBySlug(slug: string): HackathonEvent {
+  return (
+    EVENTS_CATALOG.find((e) => e.slug === slug || e.id === slug) ??
+    EVENTS_CATALOG[0]
+  );
+}
 
 export const WORLD_WIDTH = 1440;
 export const WORLD_HEIGHT = 1120;

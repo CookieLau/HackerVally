@@ -1,27 +1,36 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import {
+  ArrowLeft,
   Check,
   ChevronDown,
+  Globe,
   LayoutGrid,
+  Lock,
   Palette,
   Settings,
+  ShieldCheck,
   Sparkles,
   Store,
   X,
 } from 'lucide-react';
 import { PixelAvatarPreview } from '@/components/PixelAvatarPreview';
 import { EVENT_CONFIG, QUICK_EMOJIS, VENUE_THEMES } from '@/lib/constants';
+import { useAuth } from '@/lib/authStore';
 import { useI18n } from '@/lib/i18n';
 import { sanitizeDemoUrl } from '@/lib/url';
 import { useVenue } from '@/lib/venueStore';
-import type { VenueThemeId } from '@/types';
+import type { HackathonEvent, VenueThemeId } from '@/types';
 
 export interface HudOverlayProps {
   onOpenAvatar: () => void;
   onOpenMyBooth: () => void;
   onOpenDirectory: () => void;
+  event?: HackathonEvent;
+  canClaimBooth?: boolean;
+  onOpenAuth?: () => void;
 }
 
 const VENUE_THEME_LIST = Object.values(VENUE_THEMES);
@@ -30,8 +39,12 @@ export function HudTopBar({
   onOpenAvatar,
   onOpenMyBooth,
   onOpenDirectory,
+  event,
+  canClaimBooth,
+  onOpenAuth,
 }: HudOverlayProps) {
   const { lang, toggleLang, tr } = useI18n();
+  const { session, isLumaVerified } = useAuth();
   const {
     guest,
     updateGuest,
@@ -54,8 +67,11 @@ export function HudTopBar({
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
 
   const myBooth = getMyBooth();
-  const themeSpec = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['neon-geek'];
+  const themeSpec = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['warm-daylight'];
   const isLight = themeSpec.isLight;
+  const displayEventName = event?.name ?? EVENT_CONFIG.name;
+  const displayEventVenue = event?.venue ?? EVENT_CONFIG.venue;
+  const isParticipantsOnly = event?.accessMode === 'participants_only';
 
   useEffect(() => {
     if (!themeMenuOpen) return;
@@ -150,43 +166,105 @@ export function HudTopBar({
         className={`relative z-30 w-full shrink-0 border-b backdrop-blur-md transition-colors ${headerSurface}`}
       >
         <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2 sm:px-4">
-          {/* Left: Event Title, Venue & Live Counter */}
-          <div className="min-w-0 shrink-0">
-            <p
-              className={`font-mono text-xs font-bold tracking-wide lg:text-sm ${
-                isLight ? 'text-amber-800' : 'text-emerald-400'
-              }`}
+          {/* Left: Back to Events + Event Title, Venue, Live Counter & Access Mode */}
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Link
+              href="/"
+              aria-label={tr('Back to all events', '返回全部活动')}
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition active:scale-95 ${buttonSurface}`}
             >
-              {EVENT_CONFIG.name}
-            </p>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2">
-              <span
-                className={`text-[11px] lg:text-xs ${
-                  isLight ? 'text-stone-600' : 'text-slate-300/90'
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+              <span>{tr('Events', '全部活动')}</span>
+            </Link>
+
+            <div className="min-w-0">
+              <p
+                className={`truncate font-mono text-xs font-bold tracking-wide lg:text-sm ${
+                  isLight ? 'text-amber-800' : 'text-emerald-400'
                 }`}
               >
-                {EVENT_CONFIG.venue}
-              </span>
-              <span
-                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                  isLight
-                    ? 'border-emerald-600/35 bg-emerald-500/15 text-emerald-800'
-                    : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
-                }`}
-              >
-                <span className="relative flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                {displayEventName}
+              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`truncate text-[11px] lg:text-xs ${
+                    isLight ? 'text-stone-600' : 'text-slate-300/90'
+                  }`}
+                >
+                  {displayEventVenue}
                 </span>
-                {lang === 'zh'
-                  ? `● ${onlineCount} 人在线`
-                  : `● ${onlineCount} Live`}
-              </span>
+                <span
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                    isLight
+                      ? 'border-emerald-600/35 bg-emerald-500/15 text-emerald-800'
+                      : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                  }`}
+                >
+                  <span className="relative flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                  </span>
+                  {lang === 'zh'
+                    ? `● ${onlineCount} 人在线`
+                    : `● ${onlineCount} Live`}
+                </span>
+                <span
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                    isParticipantsOnly
+                      ? isLight
+                        ? 'border-purple-600/35 bg-purple-500/10 text-purple-800'
+                        : 'border-purple-400/40 bg-purple-500/15 text-purple-300'
+                      : isLight
+                        ? 'border-stone-300 bg-white/80 text-stone-700'
+                        : 'border-slate-700 bg-slate-900/80 text-slate-300'
+                  }`}
+                >
+                  {isParticipantsOnly ? (
+                    <>
+                      <Lock className="h-2.5 w-2.5 shrink-0" />
+                      <span>{tr('Participants Only', '仅限参赛者')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Globe className="h-2.5 w-2.5 shrink-0" />
+                      <span>{tr('Public', '公开逛展')}</span>
+                    </>
+                  )}
+                </span>
+              </div>
             </div>
           </div>
 
           {/* Right: Controls */}
           <div className="flex max-w-full flex-wrap items-center justify-start gap-1.5 md:justify-end lg:gap-2">
+            {/* Luma Auth Status Pill */}
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              title={
+                isLumaVerified && session?.email
+                  ? session.email
+                  : tr('Verify Luma email', '验证 Luma 邮箱')
+              }
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                isLumaVerified
+                  ? isLight
+                    ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 hover:bg-emerald-500/25'
+                    : 'border-emerald-500/45 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                  : buttonSurface
+              }`}
+            >
+              {isLumaVerified && session?.email ? (
+                <>
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span className="max-w-[120px] truncate">
+                    ✓ {session.email}
+                  </span>
+                </>
+              ) : (
+                <span>{tr('Guest · Sign In', '游客 · 验证 Luma')}</span>
+              )}
+            </button>
             {/* Theme Switcher Dropdown */}
             <div ref={themeMenuRef} className="relative">
               <button
@@ -329,10 +407,16 @@ export function HudTopBar({
                   ? isLight
                     ? 'border-emerald-600/40 bg-emerald-600 text-white hover:bg-emerald-500'
                     : 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
-                  : 'border-emerald-500/50 bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                  : canClaimBooth === false
+                    ? buttonSurface
+                    : 'border-emerald-500/50 bg-emerald-500 text-slate-950 hover:bg-emerald-400'
               }`}
             >
-              <Store className="h-3.5 w-3.5 shrink-0" />
+              {canClaimBooth === false && !myBooth ? (
+                <Lock className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+              ) : (
+                <Store className="h-3.5 w-3.5 shrink-0" />
+              )}
               <span>{tr('My Booth', '我的展台')}</span>
               {myBooth && (
                 <span
@@ -556,7 +640,7 @@ export function HudBottomBar() {
   const { booths, sendEmoji, venueTheme } = useVenue();
 
   const liveProjectCount = booths.filter((b) => !b.isDemo).length;
-  const themeSpec = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['neon-geek'];
+  const themeSpec = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['warm-daylight'];
   const isLight = themeSpec.isLight;
 
   const pillSurface = isLight

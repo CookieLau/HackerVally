@@ -1,5 +1,30 @@
 export type Language = 'en' | 'zh';
 
+export type EventAccessMode = 'public' | 'participants_only';
+
+export interface HackathonEvent {
+  id: string;
+  slug: string;
+  name: string;
+  venue: string;
+  dateLabel: string;
+  sponsors: string[];
+  accessMode: EventAccessMode;
+  officialUrl?: string;
+  introEn: string;
+  introZh: string;
+  coverImage?: string;
+  accentColor: string;
+  eligibleEmails: string[];
+  isLive?: boolean;
+}
+
+export interface AuthSession {
+  mode: 'luma' | 'guest';
+  email?: string;
+  verifiedAt?: string;
+}
+
 export type AvatarAccessory = 'none' | 'glasses' | 'cap' | 'headphones' | 'crown';
 
 export interface AvatarConfig {

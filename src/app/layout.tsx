@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { AuthProvider } from '@/lib/authStore';
 import { LanguageProvider } from '@/lib/i18n';
 import { VenueProvider } from '@/lib/venueStore';
 import './globals.css';
@@ -15,10 +16,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
-      <body className="min-h-screen bg-[#090d12] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+    <html lang="en">
+      <body className="min-h-screen bg-[#f4efe6] text-stone-900 antialiased selection:bg-emerald-500/30 selection:text-emerald-800">
         <LanguageProvider>
-          <VenueProvider>{children}</VenueProvider>
+          <AuthProvider>
+            <VenueProvider>{children}</VenueProvider>
+          </AuthProvider>
         </LanguageProvider>
       </body>
     </html>

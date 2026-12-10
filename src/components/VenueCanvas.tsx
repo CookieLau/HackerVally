@@ -150,7 +150,7 @@ interface HoveredCardState {
 
 export function VenueCanvas({
   lang,
-  venueTheme = 'neon-geek',
+  venueTheme = 'warm-daylight',
   guest,
   booths,
   onlinePlayers,
@@ -171,7 +171,7 @@ export function VenueCanvas({
   const [copiedField, setCopiedField] = useState<'email' | 'social' | 'website' | null>(null);
   const [isFreeCamera, setIsFreeCamera] = useState(false);
 
-  const vt = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['neon-geek'];
+  const vt = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['warm-daylight'];
 
   // Latest props ref so the 60fps RAF loop never restarts on prop updates
   const propsRef = useRef({

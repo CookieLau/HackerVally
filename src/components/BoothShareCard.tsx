@@ -218,18 +218,29 @@ export function BoothShareCard({ boothId }: BoothShareCardProps) {
     [booth?.highlights],
   );
 
+  const venueHref = `/venue/${booth?.eventId || 'supabase-builder-day-sg'}`;
+
   return (
     <div className="hv-grid-bg min-h-screen text-slate-100">
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-4 space-y-4">
         {/* Compact Top Utility Bar */}
         <header className="flex flex-wrap items-center justify-between gap-2.5">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-900/90 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:border-emerald-500/60 hover:text-emerald-300 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>{tr('Enter HackerVally Venue', '进入 HackerVally 展厅')}</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={venueHref}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-900/90 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:border-emerald-500/60 hover:text-emerald-300 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>{tr('Enter HackerVally Venue', '进入 HackerVally 展厅')}</span>
+            </Link>
+
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/90 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-emerald-500/60 hover:text-emerald-300 transition-colors"
+            >
+              <span>{tr('All Events', '全部活动')}</span>
+            </Link>
+          </div>
 
           <div className="flex items-center gap-2">
             <button
@@ -285,13 +296,19 @@ export function BoothShareCard({ boothId }: BoothShareCardProps) {
                 '该展台链接可能仅保存在其他本地会话中，或尚未发布。',
               )}
             </p>
-            <div className="pt-2">
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
               <Link
-                href="/"
+                href={venueHref}
                 className="pixel-btn inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>{tr('Enter HackerVally Venue', '进入 HackerVally 展厅')}</span>
+              </Link>
+              <Link
+                href="/"
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/80 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:border-emerald-500/60"
+              >
+                <span>{tr('All Events', '全部活动')}</span>
               </Link>
             </div>
           </div>

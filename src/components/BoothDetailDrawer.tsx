@@ -178,7 +178,7 @@ export function BoothDetailDrawer({
   if (!liveBooth) return null;
 
   const palette = BOOTH_THEMES[liveBooth.theme] ?? BOOTH_THEMES['hacker-green'];
-  const venueSpec = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['neon-geek'];
+  const venueSpec = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['warm-daylight'];
   const isLight = venueSpec.isLight;
   const safeUrl = sanitizeDemoUrl(liveBooth.demoUrl);
   const isOwner = liveBooth.ownerGuestId === guest.id && !liveBooth.isDemo;

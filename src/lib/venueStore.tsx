@@ -49,6 +49,8 @@ export interface PlayerPosition {
 }
 
 export interface VenueContextValue {
+  activeEventId: string;
+  setActiveEventId: (eventId: string) => void;
   guest: GuestProfile;
   updateGuest: (partial: Partial<GuestProfile>) => void;
   venueTheme: VenueThemeId;
@@ -123,9 +125,9 @@ interface DbCommentRow {
 }
 
 type VenueBroadcastMessage =
-  | { type: 'presence'; tabId: string; player: OnlinePlayer }
+  | { type: 'presence'; tabId: string; eventId?: string; player: OnlinePlayer }
   | { type: 'leave'; tabId: string }
-  | { type: 'emoji'; tabId: string; burst: EmojiBurst }
+  | { type: 'emoji'; tabId: string; eventId?: string; burst: EmojiBurst }
   | { type: 'booth-upsert'; tabId: string; booth: Booth }
   | { type: 'booth-like'; tabId: string; boothId: string; likesCount: number }
   | { type: 'comment-add'; tabId: string; comment: BoothComment };
@@ -497,16 +499,18 @@ function writeStoredComments(map: Record<string, BoothComment[]>): void {
 }
 
 function mergeBoothLists(...sources: Booth[][]): Booth[] {
-  const bySlot = new Map<number, Booth>();
-  const slotById = new Map<string, number>();
+  const bySlot = new Map<string, Booth>();
+  const slotById = new Map<string, string>();
 
-  const setBoothAtSlot = (slot: number, booth: Booth) => {
-    const prevSlot = slotById.get(booth.id);
-    if (prevSlot !== undefined && prevSlot !== slot) {
-      bySlot.delete(prevSlot);
+  const makeSlotKey = (eventId: string, slot: number) => `${eventId}::${slot}`;
+
+  const setBoothAtSlot = (slotKey: string, booth: Booth) => {
+    const prevSlotKey = slotById.get(booth.id);
+    if (prevSlotKey !== undefined && prevSlotKey !== slotKey) {
+      bySlot.delete(prevSlotKey);
     }
-    bySlot.set(slot, booth);
-    slotById.set(booth.id, slot);
+    bySlot.set(slotKey, booth);
+    slotById.set(booth.id, slotKey);
   };
 
   for (const list of sources) {
@@ -521,47 +525,64 @@ function mergeBoothLists(...sources: Booth[][]): Booth[] {
         continue;
       }
 
+      const normalizedBooth: Booth = booth.eventId
+        ? booth
+        : { ...booth, eventId: EVENT_CONFIG.id };
+      const slotKey = makeSlotKey(
+        normalizedBooth.eventId,
+        normalizedBooth.slotIndex
+      );
+
       // If this booth ID already exists at another slot (e.g. a seed booth moved slots),
       // keep the newer one (or the first/seed one on equal timestamps).
-      const prevSlotForId = slotById.get(booth.id);
-      if (prevSlotForId !== undefined && prevSlotForId !== booth.slotIndex) {
-        const prevSameId = bySlot.get(prevSlotForId);
+      const prevSlotKeyForId = slotById.get(normalizedBooth.id);
+      if (prevSlotKeyForId !== undefined && prevSlotKeyForId !== slotKey) {
+        const prevSameId = bySlot.get(prevSlotKeyForId);
         const prevTs = Date.parse(prevSameId?.updatedAt || '') || 0;
-        const incomingTs = Date.parse(booth.updatedAt || '') || 0;
+        const incomingTs = Date.parse(normalizedBooth.updatedAt || '') || 0;
         if (incomingTs <= prevTs) {
           continue;
         }
       }
 
-      const existing = bySlot.get(booth.slotIndex);
+      const existing = bySlot.get(slotKey);
       if (!existing) {
-        setBoothAtSlot(booth.slotIndex, booth);
+        setBoothAtSlot(slotKey, normalizedBooth);
         continue;
       }
-      // Slot 0 (#01 HackerVally) is reserved for quqi-hackervally.
-      if (booth.slotIndex === 0) {
-        if (existing.id === 'quqi-hackervally' && booth.id !== 'quqi-hackervally') {
+      // Slot 0 (#01 HackerVally) in the primary SG event is reserved for quqi-hackervally.
+      if (
+        normalizedBooth.eventId === EVENT_CONFIG.id &&
+        normalizedBooth.slotIndex === 0
+      ) {
+        if (
+          existing.id === 'quqi-hackervally' &&
+          normalizedBooth.id !== 'quqi-hackervally'
+        ) {
           continue;
         }
-        if (booth.id === 'quqi-hackervally' && existing.id !== 'quqi-hackervally') {
-          setBoothAtSlot(0, booth);
+        if (
+          normalizedBooth.id === 'quqi-hackervally' &&
+          existing.id !== 'quqi-hackervally'
+        ) {
+          setBoothAtSlot(slotKey, normalizedBooth);
           continue;
         }
       }
       // Prefer real booths over seed demo booths in the same slot; otherwise pick newer/higher likes.
-      if (existing.isDemo && !booth.isDemo) {
-        setBoothAtSlot(booth.slotIndex, booth);
-      } else if (!existing.isDemo && booth.isDemo) {
+      if (existing.isDemo && !normalizedBooth.isDemo) {
+        setBoothAtSlot(slotKey, normalizedBooth);
+      } else if (!existing.isDemo && normalizedBooth.isDemo) {
         continue;
       } else {
         const existingTs = Date.parse(existing.updatedAt || '') || 0;
-        const incomingTs = Date.parse(booth.updatedAt || '') || 0;
+        const incomingTs = Date.parse(normalizedBooth.updatedAt || '') || 0;
         const mergedLikes =
-          existing.id === booth.id
-            ? Math.max(existing.likesCount, booth.likesCount)
-            : booth.likesCount;
-        const primary = incomingTs > existingTs ? booth : existing;
-        const secondary = incomingTs > existingTs ? existing : booth;
+          existing.id === normalizedBooth.id
+            ? Math.max(existing.likesCount, normalizedBooth.likesCount)
+            : normalizedBooth.likesCount;
+        const primary = incomingTs > existingTs ? normalizedBooth : existing;
+        const secondary = incomingTs > existingTs ? existing : normalizedBooth;
         const mergedMedia = primary.isDemo
           ? primary.media && primary.media.length > 0
             ? primary.media
@@ -580,7 +601,7 @@ function mergeBoothLists(...sources: Booth[][]): Booth[] {
           : primary.highlights !== undefined
             ? primary.highlights
             : secondary.highlights;
-        setBoothAtSlot(booth.slotIndex, {
+        setBoothAtSlot(slotKey, {
           ...primary,
           ownerEmail: primary.ownerEmail ?? secondary.ownerEmail,
           ownerSocial: primary.ownerSocial ?? secondary.ownerSocial,
@@ -616,9 +637,12 @@ function mergeCommentLists(
 const VenueContext = createContext<VenueContextValue | null>(null);
 
 export function VenueProvider({ children }: { children: React.ReactNode }) {
+  const [activeEventId, setActiveEventIdState] = useState<string>(
+    EVENT_CONFIG.id
+  );
   const [guest, setGuest] = useState<GuestProfile>(INITIAL_GUEST);
-  const [venueTheme, setVenueThemeState] = useState<VenueThemeId>('neon-geek');
-  const [booths, setBooths] = useState<Booth[]>(SEED_DEMO_BOOTHS);
+  const [venueTheme, setVenueThemeState] = useState<VenueThemeId>('warm-daylight');
+  const [allBooths, setAllBooths] = useState<Booth[]>(SEED_DEMO_BOOTHS);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayer[]>([]);
   const [myPosition, setMyPositionState] =
     useState<PlayerPosition>(INITIAL_POSITION);
@@ -633,11 +657,14 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
     tabIdRef.current = makeId('tab');
   }
 
+  const activeEventIdRef = useRef<string>(activeEventId);
+  activeEventIdRef.current = activeEventId;
+
   const guestRef = useRef<GuestProfile>(guest);
   guestRef.current = guest;
 
-  const boothsRef = useRef<Booth[]>(booths);
-  boothsRef.current = booths;
+  const boothsRef = useRef<Booth[]>(allBooths);
+  boothsRef.current = allBooths;
 
   const myPositionRef = useRef<PlayerPosition>(myPosition);
   myPositionRef.current = myPosition;
@@ -651,6 +678,11 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
   const remotePlayersRef = useRef<Map<string, OnlinePlayer>>(new Map());
   const lastBroadcastPosAtRef = useRef<number>(0);
   const hydratedRef = useRef<boolean>(false);
+
+  const booths = useMemo(
+    () => allBooths.filter((b) => b.eventId === activeEventId),
+    [allBooths, activeEventId]
+  );
 
   const buildOnlinePlayer = useCallback(
     (overridePos?: PlayerPosition): OnlinePlayer => {
@@ -711,6 +743,53 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const setActiveEventId = useCallback(
+    (nextEventId: string) => {
+      const normalized = (nextEventId ?? '').trim() || EVENT_CONFIG.id;
+      if (normalized === activeEventIdRef.current) return;
+
+      activeEventIdRef.current = normalized;
+      setActiveEventIdState(normalized);
+      hasMovedManuallyRef.current = false;
+
+      remotePlayersRef.current.clear();
+      setOnlinePlayers([]);
+      setEmojiBursts([]);
+
+      const ownBooth = boothsRef.current.find(
+        (b) =>
+          b.eventId === normalized &&
+          !b.isDemo &&
+          b.ownerGuestId === guestRef.current.id
+      );
+      const nextPos: PlayerPosition = ownBooth
+        ? {
+            x: getBoothRect(ownBooth.slotIndex).standX,
+            y: getBoothRect(ownBooth.slotIndex).standY,
+            facing: 'right',
+            isMoving: false,
+          }
+        : getScatterSpawn(guestRef.current.id);
+      myPositionRef.current = nextPos;
+      setMyPositionState(nextPos);
+
+      const player = buildOnlinePlayer(nextPos);
+      postBroadcast({
+        type: 'presence',
+        tabId: tabIdRef.current,
+        eventId: normalized,
+        player,
+      });
+      if (supabaseChannelRef.current) {
+        void supabaseChannelRef.current.track({
+          ...player,
+          eventId: normalized,
+        });
+      }
+    },
+    [buildOnlinePlayer, postBroadcast]
+  );
+
   const pushEmojiBurst = useCallback((burst: EmojiBurst) => {
     setEmojiBursts((prev) => [...prev.slice(-40), burst]);
   }, []);
@@ -742,11 +821,14 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
     const storedBooths = readStoredBooths();
     const initialMerged = mergeBoothLists(SEED_DEMO_BOOTHS, storedBooths);
     boothsRef.current = initialMerged;
-    setBooths(initialMerged);
+    setAllBooths(initialMerged);
     writeStoredBooths(initialMerged);
 
     const initialOwnBooth = initialMerged.find(
-      (b) => !b.isDemo && b.ownerGuestId === localGuest.id
+      (b) =>
+        b.eventId === activeEventIdRef.current &&
+        !b.isDemo &&
+        b.ownerGuestId === localGuest.id
     );
     const spawnPos: PlayerPosition = initialOwnBooth
       ? {
@@ -769,7 +851,6 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
           const { data: dbBooths, error: boothsErr } = await supabase
             .from('booths')
             .select('*')
-            .eq('event_id', EVENT_CONFIG.id)
             .order('slot_index', { ascending: true });
 
           if (!boothsErr && Array.isArray(dbBooths) && isMounted) {
@@ -780,12 +861,15 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
               mapped
             );
             boothsRef.current = merged;
-            setBooths(merged);
+            setAllBooths(merged);
             writeStoredBooths(merged);
 
             if (!hasMovedManuallyRef.current) {
               const dbOwnBooth = merged.find(
-                (b) => !b.isDemo && b.ownerGuestId === localGuest.id
+                (b) =>
+                  b.eventId === activeEventIdRef.current &&
+                  !b.isDemo &&
+                  b.ownerGuestId === localGuest.id
               );
               if (dbOwnBooth) {
                 const rect = getBoothRect(dbOwnBooth.slotIndex);
@@ -801,10 +885,14 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
                 postBroadcast({
                   type: 'presence',
                   tabId: tabIdRef.current,
+                  eventId: activeEventIdRef.current,
                   player,
                 });
                 if (supabaseChannelRef.current) {
-                  void supabaseChannelRef.current.track(player);
+                  void supabaseChannelRef.current.track({
+                    ...player,
+                    eventId: activeEventIdRef.current,
+                  });
                 }
               }
             }
@@ -842,6 +930,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         if (!msg || msg.tabId === tabIdRef.current) return;
 
         if (msg.type === 'presence') {
+          if (msg.eventId && msg.eventId !== activeEventIdRef.current) return;
           remotePlayersRef.current.set(msg.tabId, {
             ...msg.player,
             lastSeen: Date.now(),
@@ -851,16 +940,17 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
           remotePlayersRef.current.delete(msg.tabId);
           syncOnlinePlayersState();
         } else if (msg.type === 'emoji') {
+          if (msg.eventId && msg.eventId !== activeEventIdRef.current) return;
           pushEmojiBurst(msg.burst);
         } else if (msg.type === 'booth-upsert') {
-          setBooths((prev) => {
+          setAllBooths((prev) => {
             const next = mergeBoothLists(prev, [msg.booth]);
             boothsRef.current = next;
             writeStoredBooths(next);
             return next;
           });
         } else if (msg.type === 'booth-like') {
-          setBooths((prev) => {
+          setAllBooths((prev) => {
             const next = prev.map((b) =>
               b.id === msg.boothId
                 ? { ...b, likesCount: Math.max(b.likesCount, msg.likesCount) }
@@ -885,6 +975,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
       bc.postMessage({
         type: 'presence',
         tabId: tabIdRef.current,
+        eventId: activeEventIdRef.current,
         player: buildOnlinePlayer(),
       } satisfies VenueBroadcastMessage);
     }
@@ -900,11 +991,15 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
 
       channel
         .on('presence', { event: 'sync' }, () => {
-          const state = channel.presenceState<OnlinePlayer>();
+          const state = channel.presenceState<OnlinePlayer & { eventId?: string }>();
           for (const [key, presences] of Object.entries(state)) {
             if (key === tabIdRef.current) continue;
             const latest = presences[presences.length - 1];
             if (latest) {
+              if (latest.eventId && latest.eventId !== activeEventIdRef.current) {
+                remotePlayersRef.current.delete(key);
+                continue;
+              }
               remotePlayersRef.current.set(key, {
                 ...latest,
                 lastSeen: Date.now(),
@@ -920,10 +1015,15 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
           }
         })
         .on('broadcast', { event: 'player-move' }, ({ payload }) => {
-          const data = payload as { tabId?: string; player?: OnlinePlayer };
+          const data = payload as {
+            tabId?: string;
+            eventId?: string;
+            player?: OnlinePlayer;
+          };
           if (!data?.tabId || data.tabId === tabIdRef.current || !data.player) {
             return;
           }
+          if (data.eventId && data.eventId !== activeEventIdRef.current) return;
           remotePlayersRef.current.set(data.tabId, {
             ...data.player,
             lastSeen: Date.now(),
@@ -931,8 +1031,13 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
           syncOnlinePlayersState();
         })
         .on('broadcast', { event: 'emoji-burst' }, ({ payload }) => {
-          const data = payload as { tabId?: string; burst?: EmojiBurst };
+          const data = payload as {
+            tabId?: string;
+            eventId?: string;
+            burst?: EmojiBurst;
+          };
           if (!data?.burst || data.tabId === tabIdRef.current) return;
+          if (data.eventId && data.eventId !== activeEventIdRef.current) return;
           pushEmojiBurst(data.burst);
         })
         .on(
@@ -941,13 +1046,12 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
             event: '*',
             schema: 'public',
             table: 'booths',
-            filter: `event_id=eq.${EVENT_CONFIG.id}`,
           },
           (payload) => {
             const row = payload.new as DbBoothRow | undefined;
             if (!row?.id || RETIRED_BOOTH_IDS.has(row.id)) return;
             const incoming = mapDbBooth(row);
-            setBooths((prev) => {
+            setAllBooths((prev) => {
               const next = mergeBoothLists(prev, [incoming]);
               boothsRef.current = next;
               writeStoredBooths(next);
@@ -979,7 +1083,10 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         )
         .subscribe((status) => {
           if (status === 'SUBSCRIBED') {
-            void channel.track(buildOnlinePlayer());
+            void channel.track({
+              ...buildOnlinePlayer(),
+              eventId: activeEventIdRef.current,
+            });
           }
         });
     }
@@ -988,6 +1095,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
       postBroadcast({
         type: 'presence',
         tabId: tabIdRef.current,
+        eventId: activeEventIdRef.current,
         player: buildOnlinePlayer(),
       });
       syncOnlinePlayersState();
@@ -1070,7 +1178,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
             : b
         );
         boothsRef.current = updatedBooths;
-        setBooths(updatedBooths);
+        setAllBooths(updatedBooths);
         writeStoredBooths(updatedBooths);
 
         for (const b of updatedBooths) {
@@ -1109,9 +1217,17 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
       }
 
       const player = buildOnlinePlayer();
-      postBroadcast({ type: 'presence', tabId: tabIdRef.current, player });
+      postBroadcast({
+        type: 'presence',
+        tabId: tabIdRef.current,
+        eventId: activeEventIdRef.current,
+        player,
+      });
       if (supabaseChannelRef.current) {
-        void supabaseChannelRef.current.track(player);
+        void supabaseChannelRef.current.track({
+          ...player,
+          eventId: activeEventIdRef.current,
+        });
       }
     },
     [buildOnlinePlayer, postBroadcast]
@@ -1133,12 +1249,21 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
       if (!isMoving || now - lastBroadcastPosAtRef.current >= 65) {
         lastBroadcastPosAtRef.current = now;
         const player = buildOnlinePlayer(next);
-        postBroadcast({ type: 'presence', tabId: tabIdRef.current, player });
+        postBroadcast({
+          type: 'presence',
+          tabId: tabIdRef.current,
+          eventId: activeEventIdRef.current,
+          player,
+        });
         if (supabaseChannelRef.current) {
           void supabaseChannelRef.current.send({
             type: 'broadcast',
             event: 'player-move',
-            payload: { tabId: tabIdRef.current, player },
+            payload: {
+              tabId: tabIdRef.current,
+              eventId: activeEventIdRef.current,
+              player,
+            },
           });
         }
       }
@@ -1185,12 +1310,21 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
       };
 
       pushEmojiBurst(burst);
-      postBroadcast({ type: 'emoji', tabId: tabIdRef.current, burst });
+      postBroadcast({
+        type: 'emoji',
+        tabId: tabIdRef.current,
+        eventId: activeEventIdRef.current,
+        burst,
+      });
       if (supabaseChannelRef.current) {
         void supabaseChannelRef.current.send({
           type: 'broadcast',
           event: 'emoji-burst',
-          payload: { tabId: tabIdRef.current, burst },
+          payload: {
+            tabId: tabIdRef.current,
+            eventId: activeEventIdRef.current,
+            burst,
+          },
         });
       }
 
@@ -1203,7 +1337,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         writeStoredLikes(nextLiked);
 
         let nextLikesCount = (booth?.likesCount ?? 0) + 1;
-        setBooths((prev) => {
+        setAllBooths((prev) => {
           const updated = prev.map((b) => {
             if (b.id !== boothId) return b;
             nextLikesCount = b.likesCount + 1;
@@ -1326,8 +1460,9 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         return { error: ownerWebsiteCheck.error };
       }
 
+      const targetEventId = activeEventIdRef.current;
       const occupant = boothsRef.current.find(
-        (b) => b.slotIndex === input.slotIndex
+        (b) => b.eventId === targetEventId && b.slotIndex === input.slotIndex
       );
       if (
         occupant &&
@@ -1380,7 +1515,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         id: isUpdatingExisting && occupant
           ? occupant.id
           : `booth-${slugify(projectName)}-${Math.random().toString(36).slice(2, 6)}`,
-        eventId: EVENT_CONFIG.id,
+        eventId: targetEventId,
         slotIndex: input.slotIndex,
         ownerGuestId: currentGuest.id,
         ownerName,
@@ -1404,7 +1539,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
       };
 
       const finishBoothSave = (savedBooth: Booth): { booth: Booth } => {
-        setBooths((prev) => {
+        setAllBooths((prev) => {
           const next = mergeBoothLists(prev, [savedBooth]);
           boothsRef.current = next;
           writeStoredBooths(next);
@@ -1605,7 +1740,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
                   }
                 : remoteBooth;
             if (hydratedRef.current) {
-              setBooths((prev) => {
+              setAllBooths((prev) => {
                 const next = mergeBoothLists(prev, [enriched]);
                 boothsRef.current = next;
                 writeStoredBooths(next);
@@ -1635,6 +1770,8 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<VenueContextValue>(
     () => ({
+      activeEventId,
+      setActiveEventId,
       guest,
       updateGuest,
       venueTheme,
@@ -1657,6 +1794,8 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
       getBoothById,
     }),
     [
+      activeEventId,
+      setActiveEventId,
       guest,
       updateGuest,
       venueTheme,

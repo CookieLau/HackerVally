@@ -84,7 +84,7 @@ export function renderWorld(params: RenderWorldParams): void {
     now,
     epochNow = Date.now(),
     lang,
-    venueTheme = 'neon-geek',
+    venueTheme = 'warm-daylight',
     guest,
     booths,
     onlinePlayers,
@@ -99,7 +99,7 @@ export function renderWorld(params: RenderWorldParams): void {
     walkTarget,
   } = params;
 
-  const vt = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['neon-geek'];
+  const vt = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['warm-daylight'];
   const totalBooths = getDynamicBoothCount(booths);
   const worldHeight = getWorldHeight(totalBooths);
 
