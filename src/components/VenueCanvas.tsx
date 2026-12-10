@@ -3,25 +3,31 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   TOTAL_BOOTHS,
+  VENUE_THEMES,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   getBoothRect,
 } from '@/lib/constants';
 import {
+  hitTestAvatar,
   hitTestWorld,
   isPositionBlocked,
   renderWorld,
 } from '@/lib/pixelRenderer';
+import type { HoveredAvatarTarget } from '@/lib/pixelRenderer';
 import type {
+  AvatarConfig,
   Booth,
   EmojiBurst,
   GuestProfile,
   Language,
   OnlinePlayer,
+  VenueThemeId,
 } from '@/types';
 
 export interface VenueCanvasProps {
   lang: Language;
+  venueTheme?: VenueThemeId;
   guest: GuestProfile;
   booths: Booth[];
   onlinePlayers: OnlinePlayer[];
@@ -32,6 +38,7 @@ export interface VenueCanvasProps {
   onSelectSlot: (slotIndex: number, booth: Booth | null) => void;
   onOpenAvatar: () => void;
   focusSlot?: number | null;
+  returnToSlot?: number | null;
 }
 
 const MOVE_SPEED = 225; // world px / second
@@ -63,8 +70,65 @@ function computeTargetCamera(
   return { x: camX, y: camY };
 }
 
+function toExternalSocialUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+\/?/i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return null;
+}
+
+function MiniPixelAvatarBadge({ avatar }: { avatar: AvatarConfig }) {
+  return (
+    <div
+      className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-black/25 bg-slate-900/80"
+      aria-hidden="true"
+    >
+      {/* Head */}
+      <div
+        className="relative h-5 w-5 border border-black/40"
+        style={{ backgroundColor: avatar.skinColor }}
+      >
+        {/* Hair */}
+        <div
+          className="h-1.5 w-full"
+          style={{ backgroundColor: avatar.hairColor }}
+        />
+        {/* Eyes */}
+        <div className="mt-1 flex justify-center gap-1.5">
+          <span className="block h-1 w-1 bg-slate-900" />
+          <span className="block h-1 w-1 bg-slate-900" />
+        </div>
+        {avatar.accessory === 'crown' && (
+          <div className="absolute -top-1 left-1/2 h-1.5 w-3 -translate-x-1/2 bg-yellow-400" />
+        )}
+        {avatar.accessory === 'cap' && (
+          <div className="absolute -top-0.5 inset-x-0 h-1.5 bg-emerald-500" />
+        )}
+        {avatar.accessory === 'glasses' && (
+          <div className="pointer-events-none absolute top-2 inset-x-0.5 h-1.5 border border-sky-400/90" />
+        )}
+      </div>
+      {/* Hoodie shoulder */}
+      <div
+        className="absolute bottom-0 h-2 w-6"
+        style={{ backgroundColor: avatar.hoodieColor }}
+      />
+    </div>
+  );
+}
+
+interface HoveredCardState {
+  target: HoveredAvatarTarget;
+  screenX: number;
+  screenY: number;
+}
+
 export function VenueCanvas({
   lang,
+  venueTheme = 'neon-geek',
   guest,
   booths,
   onlinePlayers,
@@ -75,14 +139,20 @@ export function VenueCanvas({
   onSelectSlot,
   onOpenAvatar,
   focusSlot = null,
+  returnToSlot = null,
 }: VenueCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [cursorPointer, setCursorPointer] = useState(false);
+  const [hoveredCard, setHoveredCard] = useState<HoveredCardState | null>(null);
+  const [copiedField, setCopiedField] = useState<'email' | 'social' | null>(null);
+
+  const vt = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['neon-geek'];
 
   // Latest props ref so the 60fps RAF loop never restarts on prop updates
   const propsRef = useRef({
     lang,
+    venueTheme,
     guest,
     booths,
     onlinePlayers,
@@ -94,6 +164,7 @@ export function VenueCanvas({
   });
   propsRef.current = {
     lang,
+    venueTheme,
     guest,
     booths,
     onlinePlayers,
@@ -120,14 +191,14 @@ export function VenueCanvas({
     time: 0,
   });
 
-  // Adopt external position resets (e.g., teleport/initial hydration)
+  // Adopt external position resets (e.g., initial booth homing / lobby scatter)
   useEffect(() => {
     const dx = Math.abs(myPosition.x - lastPropPosRef.current.x);
     const dy = Math.abs(myPosition.y - lastPropPosRef.current.y);
     lastPropPosRef.current = { x: myPosition.x, y: myPosition.y };
     if (
-      (dx > 48 || dy > 48) &&
-      Math.hypot(myPosition.x - localPosRef.current.x, myPosition.y - localPosRef.current.y) > 48
+      (dx > 40 || dy > 40) &&
+      Math.hypot(myPosition.x - localPosRef.current.x, myPosition.y - localPosRef.current.y) > 40
     ) {
       localPosRef.current = {
         x: myPosition.x,
@@ -138,7 +209,7 @@ export function VenueCanvas({
     }
   }, [myPosition.x, myPosition.y, myPosition.facing, myPosition.isMoving]);
 
-  // Camera, viewport, input, and remote player interpolation refs
+  // Camera, viewport, input, hover, and remote player interpolation refs
   const viewportRef = useRef({ width: 1280, height: 800, dpr: 1 });
   const cameraRef = useRef<{ x: number; y: number; initialized: boolean }>({
     x: 0,
@@ -148,12 +219,16 @@ export function VenueCanvas({
   const keysDownRef = useRef<Set<string>>(new Set());
   const walkTargetRef = useRef<{ x: number; y: number; createdAt: number } | null>(null);
   const walkPhaseRef = useRef(0);
-  const hoverStateRef = useRef<{ slot: number | null; me: boolean }>({
+  const hoverStateRef = useRef<{ slot: number | null; me: boolean; avatarKey: string | null }>({
     slot: null,
     me: false,
+    avatarKey: null,
   });
   const lerpedPlayersRef = useRef<Map<string, OnlinePlayer>>(new Map());
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
+  const isPointerOverCardRef = useRef(false);
+  const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoveredCardKeyRef = useRef<string | null>(null);
 
   // Walk toward focusSlot when triggered from Directory / My Booth
   useEffect(() => {
@@ -166,6 +241,27 @@ export function VenueCanvas({
       createdAt: performance.now(),
     };
   }, [focusSlot]);
+
+  // Return cleanly toward booth's standX, standY when returnToSlot changes
+  useEffect(() => {
+    if (returnToSlot === null || returnToSlot === undefined) return;
+    if (returnToSlot < 0 || returnToSlot >= TOTAL_BOOTHS) return;
+    const rect = getBoothRect(returnToSlot);
+    walkTargetRef.current = {
+      x: rect.standX,
+      y: rect.standY,
+      createdAt: performance.now(),
+    };
+  }, [returnToSlot]);
+
+  // Clear timer on unmount
+  useEffect(() => {
+    return () => {
+      if (hoverCloseTimerRef.current) {
+        clearTimeout(hoverCloseTimerRef.current);
+      }
+    };
+  }, []);
 
   // Keyboard listeners (WASD + Arrow keys)
   useEffect(() => {
@@ -268,6 +364,7 @@ export function VenueCanvas({
 
       const {
         lang: curLang,
+        venueTheme: curTheme,
         guest: curGuest,
         booths: curBooths,
         onlinePlayers: curRemote,
@@ -328,7 +425,6 @@ export function VenueCanvas({
 
         const movedDist = Math.hypot(pos.x - prevX, pos.y - prevY);
         if (movedDist < 0.1 && walkTargetRef.current) {
-          // Blocked by booth/stage wall: stop walking smoothly instead of spinning
           walkTargetRef.current = null;
           pos.isMoving = false;
         } else {
@@ -378,6 +474,8 @@ export function VenueCanvas({
             remote.isMoving ||
             Math.hypot(remote.x - existing.x, remote.y - existing.y) > 2;
           existing.name = remote.name;
+          existing.email = remote.email;
+          existing.socialHandle = remote.socialHandle;
           existing.avatar = remote.avatar;
           existing.lastSeen = remote.lastSeen;
         }
@@ -410,6 +508,7 @@ export function VenueCanvas({
           now,
           epochNow: Date.now(),
           lang: curLang,
+          venueTheme: curTheme,
           guest: curGuest,
           booths: curBooths,
           onlinePlayers: Array.from(lerpedMap.values()),
@@ -419,6 +518,7 @@ export function VenueCanvas({
           selectedSlot: curSelectedSlot,
           hoveredSlot: hoverStateRef.current.slot,
           hoveredMe: hoverStateRef.current.me,
+          hoveredAvatarKey: hoverStateRef.current.avatarKey,
           walkTarget: walkTargetRef.current,
         });
       }
@@ -432,22 +532,67 @@ export function VenueCanvas({
 
   const clientToWorld = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
+    if (!canvas) return { x: 0, y: 0, lx: 0, ly: 0 };
     const rect = canvas.getBoundingClientRect();
+    const lx = clientX - rect.left;
+    const ly = clientY - rect.top;
     return {
-      x: clientX - rect.left + cameraRef.current.x,
-      y: clientY - rect.top + cameraRef.current.y,
+      x: lx + cameraRef.current.x,
+      y: ly + cameraRef.current.y,
+      lx,
+      ly,
     };
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    pointerDownRef.current = { x: e.clientX, y: e.clientY };
+  const cancelHoverClose = () => {
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType !== 'mouse') return;
+  const scheduleHoverClose = () => {
+    cancelHoverClose();
+    hoverCloseTimerRef.current = setTimeout(() => {
+      if (!isPointerOverCardRef.current) {
+        hoveredCardKeyRef.current = null;
+        hoverStateRef.current.avatarKey = null;
+        setHoveredCard(null);
+      }
+    }, 180);
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const world = clientToWorld(e.clientX, e.clientY);
+
+    // 1. Check hover over booth owner avatars & remote online players for Contact Card
+    const avatarTarget = hitTestAvatar(
+      world.x,
+      world.y,
+      propsRef.current.guest,
+      propsRef.current.booths,
+      Array.from(lerpedPlayersRef.current.values())
+    );
+
+    if (avatarTarget) {
+      cancelHoverClose();
+      hoverStateRef.current.avatarKey = avatarTarget.key;
+      const sx = avatarTarget.worldX - cameraRef.current.x;
+      const sy = avatarTarget.worldY - cameraRef.current.y;
+      if (hoveredCardKeyRef.current !== avatarTarget.key) {
+        hoveredCardKeyRef.current = avatarTarget.key;
+        setCopiedField(null);
+        setHoveredCard({
+          target: avatarTarget,
+          screenX: sx,
+          screenY: sy,
+        });
+      }
+    } else if (hoveredCardKeyRef.current && !isPointerOverCardRef.current) {
+      scheduleHoverClose();
+    }
+
+    // 2. Check world click hover highlights & pointer cursor
     const hit = hitTestWorld(
       world.x,
       world.y,
@@ -455,20 +600,31 @@ export function VenueCanvas({
       propsRef.current.booths
     );
     if (hit.type === 'me') {
-      hoverStateRef.current = { slot: null, me: true };
+      hoverStateRef.current.slot = null;
+      hoverStateRef.current.me = true;
       if (!cursorPointer) setCursorPointer(true);
     } else if (hit.type === 'booth') {
-      hoverStateRef.current = { slot: hit.slotIndex, me: false };
+      hoverStateRef.current.slot = hit.slotIndex;
+      hoverStateRef.current.me = false;
       if (!cursorPointer) setCursorPointer(true);
     } else {
-      hoverStateRef.current = { slot: null, me: false };
-      if (cursorPointer) setCursorPointer(false);
+      hoverStateRef.current.slot = null;
+      hoverStateRef.current.me = false;
+      const shouldPoint = Boolean(avatarTarget);
+      if (cursorPointer !== shouldPoint) setCursorPointer(shouldPoint);
     }
   };
 
-  const handlePointerLeave = () => {
-    hoverStateRef.current = { slot: null, me: false };
+  const handleMouseLeave = () => {
+    hoverStateRef.current.slot = null;
+    hoverStateRef.current.me = false;
     if (cursorPointer) setCursorPointer(false);
+    scheduleHoverClose();
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    pointerDownRef.current = { x: e.clientX, y: e.clientY };
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -510,21 +666,178 @@ export function VenueCanvas({
     };
   };
 
+  const handleCopy = async (field: 'email' | 'social', value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      setTimeout(() => {
+        setCopiedField((prev) => (prev === field ? null : prev));
+      }, 1500);
+    } catch {
+      // Clipboard API unavailable in non-secure context
+    }
+  };
+
+  // Clamp hover card inside container viewport
+  const cardWidth = 264;
+  const cardApproxHeight = 148;
+  const vw = viewportRef.current.width;
+  const vh = viewportRef.current.height;
+  const cardLeft = hoveredCard
+    ? Math.max(12, Math.min(vw - cardWidth - 12, hoveredCard.screenX - cardWidth / 2))
+    : 0;
+  const preferAbove = hoveredCard ? hoveredCard.screenY - 62 - cardApproxHeight > 12 : true;
+  const cardTop = hoveredCard
+    ? preferAbove
+      ? Math.max(12, hoveredCard.screenY - 58 - cardApproxHeight)
+      : Math.min(vh - cardApproxHeight - 12, hoveredCard.screenY + 26)
+    : 0;
+
+  const socialUrl = hoveredCard?.target.socialHandle
+    ? toExternalSocialUrl(hoveredCard.target.socialHandle)
+    : null;
+
   return (
     <div
       ref={containerRef}
-      className="relative h-full w-full overflow-hidden bg-[#090d12] select-none"
+      className="relative h-full w-full overflow-hidden select-none"
+      style={{ backgroundColor: vt.floorBg }}
     >
       <canvas
         ref={canvasRef}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
         onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerLeave={handlePointerLeave}
         onPointerUp={handlePointerUp}
         className={`block h-full w-full touch-none ${
           cursorPointer ? 'cursor-pointer' : 'cursor-crosshair'
         }`}
       />
+
+      {hoveredCard && (
+        <div
+          onMouseEnter={() => {
+            isPointerOverCardRef.current = true;
+            cancelHoverClose();
+          }}
+          onMouseLeave={() => {
+            isPointerOverCardRef.current = false;
+            scheduleHoverClose();
+          }}
+          style={{
+            left: `${Math.round(cardLeft)}px`,
+            top: `${Math.round(cardTop)}px`,
+            width: `${cardWidth}px`,
+          }}
+          className={`absolute z-30 rounded-xl border p-3 shadow-2xl backdrop-blur-md transition-opacity duration-150 ${
+            vt.isLight
+              ? 'border-amber-900/20 bg-[#fffdf9]/95 text-stone-900'
+              : 'border-emerald-500/35 bg-slate-950/95 text-slate-100'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <MiniPixelAvatarBadge avatar={hoveredCard.target.avatar} />
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-mono text-xs font-bold">
+                {hoveredCard.target.name}
+              </div>
+              {hoveredCard.target.boothBadge && (
+                <div
+                  className={`mt-0.5 truncate font-mono text-[11px] font-medium ${
+                    vt.isLight ? 'text-amber-700' : 'text-emerald-400'
+                  }`}
+                >
+                  {hoveredCard.target.boothBadge}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div
+            className={`mt-2.5 space-y-1.5 border-t pt-2 font-mono text-[11px] ${
+              vt.isLight ? 'border-stone-200' : 'border-slate-800'
+            }`}
+          >
+            {hoveredCard.target.email && (
+              <div className="flex items-center justify-between gap-2">
+                <a
+                  href={`mailto:${hoveredCard.target.email}`}
+                  className={`min-w-0 truncate underline-offset-2 hover:underline ${
+                    vt.isLight ? 'text-sky-700' : 'text-sky-300'
+                  }`}
+                >
+                  {hoveredCard.target.email}
+                </a>
+                <button
+                  type="button"
+                  onClick={() => handleCopy('email', hoveredCard.target.email!)}
+                  className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                    vt.isLight
+                      ? 'bg-stone-200/80 text-stone-800 hover:bg-stone-300'
+                      : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
+                >
+                  {copiedField === 'email'
+                    ? lang === 'zh'
+                      ? '已复制'
+                      : 'Copied!'
+                    : lang === 'zh'
+                      ? '复制'
+                      : 'Copy'}
+                </button>
+              </div>
+            )}
+
+            {hoveredCard.target.socialHandle && (
+              <div className="flex items-center justify-between gap-2">
+                {socialUrl ? (
+                  <a
+                    href={socialUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`min-w-0 truncate underline-offset-2 hover:underline ${
+                      vt.isLight ? 'text-emerald-700' : 'text-emerald-300'
+                    }`}
+                  >
+                    {hoveredCard.target.socialHandle}
+                  </a>
+                ) : (
+                  <span
+                    className={`min-w-0 truncate ${
+                      vt.isLight ? 'text-stone-700' : 'text-slate-200'
+                    }`}
+                  >
+                    {hoveredCard.target.socialHandle}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleCopy('social', hoveredCard.target.socialHandle!)}
+                  className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                    vt.isLight
+                      ? 'bg-stone-200/80 text-stone-800 hover:bg-stone-300'
+                      : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
+                >
+                  {copiedField === 'social'
+                    ? lang === 'zh'
+                      ? '已复制'
+                      : 'Copied!'
+                    : lang === 'zh'
+                      ? '复制'
+                      : 'Copy'}
+                </button>
+              </div>
+            )}
+
+            {!hoveredCard.target.email && !hoveredCard.target.socialHandle && (
+              <div className={vt.isLight ? 'text-stone-500' : 'text-slate-400'}>
+                {lang === 'zh' ? '暂未绑定联系方式' : 'No contact shared yet'}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

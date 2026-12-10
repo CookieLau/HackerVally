@@ -4,10 +4,12 @@ import {
   LOBBY_SPAWN,
   STAGE_RECT,
   TOTAL_BOOTHS,
+  VENUE_THEMES,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   getBoothRect,
 } from '@/lib/constants';
+import type { VenueThemeSpec } from '@/lib/constants';
 import { drawQAvatar, pxRect } from '@/lib/pixelSprites';
 import type {
   AvatarConfig,
@@ -16,6 +18,7 @@ import type {
   GuestProfile,
   Language,
   OnlinePlayer,
+  VenueThemeId,
 } from '@/types';
 
 export interface RenderWorldParams {
@@ -26,6 +29,7 @@ export interface RenderWorldParams {
   now: number;
   epochNow?: number;
   lang: Language;
+  venueTheme?: VenueThemeId;
   guest: GuestProfile;
   booths: Booth[];
   onlinePlayers: OnlinePlayer[];
@@ -35,6 +39,7 @@ export interface RenderWorldParams {
   selectedSlot: number | null;
   hoveredSlot: number | null;
   hoveredMe: boolean;
+  hoveredAvatarKey?: string | null;
   walkTarget: { x: number; y: number; createdAt: number } | null;
 }
 
@@ -49,14 +54,14 @@ const HOST_LINES_EN = [
   'Welcome to Lorong AI @ One-North!',
   'Click any dashed booth to claim & ship!',
   'Supabase · Codex · Stripe Builder Day!',
-  'Tap a booth to test demos & drop emojis!',
+  'Hover any avatar to connect with builders!',
 ];
 
 const HOST_LINES_ZH = [
   '欢迎来到 Lorong AI @ One-North！',
   '点击任意虚线展位即可认领并展示项目！',
   'Supabase · Codex · Stripe 开发者日！',
-  '点击展位试玩 Demo，发送表情雨互动！',
+  '悬停任意小人即可查看作者联系方式！',
 ];
 
 function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
@@ -77,6 +82,7 @@ export function renderWorld(params: RenderWorldParams): void {
     now,
     epochNow = Date.now(),
     lang,
+    venueTheme = 'neon-geek',
     guest,
     booths,
     onlinePlayers,
@@ -86,24 +92,27 @@ export function renderWorld(params: RenderWorldParams): void {
     selectedSlot,
     hoveredSlot,
     hoveredMe,
+    hoveredAvatarKey = null,
     walkTarget,
   } = params;
 
-  // 1. Clear full viewport with deep obsidian ground
-  ctx.fillStyle = '#090d12';
+  const vt = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['neon-geek'];
+
+  // 1. Clear full viewport with venue floor background
+  ctx.fillStyle = vt.floorBg;
   ctx.fillRect(0, 0, viewportWidth, viewportHeight);
 
   ctx.save();
   ctx.translate(-Math.round(camera.x), -Math.round(camera.y));
 
-  // 2. Obsidian ground grid & world perimeter
-  drawObsidianGrid(ctx, camera, viewportWidth, viewportHeight);
+  // 2. Floor grid & world perimeter
+  drawFloorGrid(ctx, vt, camera, viewportWidth, viewportHeight);
 
   // 3. Central Lobby Plaza (open walkable floor area)
-  drawLobbyPlaza(ctx, lang, now);
+  drawLobbyPlaza(ctx, vt, lang, now);
 
-  // 4. North Main Stage (without Host NPC yet — Host renders with characters or on stage)
-  drawMainStage(ctx, now);
+  // 4. North Main Stage
+  drawMainStage(ctx, vt, now);
 
   // 5. Expo Booth Grid header & 24 booth boards
   const boothBySlot = new Map<number, Booth>();
@@ -113,11 +122,11 @@ export function renderWorld(params: RenderWorldParams): void {
     }
   }
 
-  drawExpoGridHeader(ctx, lang);
+  drawExpoGridHeader(ctx, vt, lang);
 
   for (let slotIndex = 0; slotIndex < TOTAL_BOOTHS; slotIndex++) {
     const booth = boothBySlot.get(slotIndex) ?? null;
-    drawBoothSlot(ctx, {
+    drawBoothSlot(ctx, vt, {
       slotIndex,
       booth,
       lang,
@@ -129,7 +138,7 @@ export function renderWorld(params: RenderWorldParams): void {
 
   // 6. Ground walk-target reticle
   if (walkTarget) {
-    drawWalkTarget(ctx, walkTarget.x, walkTarget.y, now);
+    drawWalkTarget(ctx, vt, walkTarget.x, walkTarget.y, now);
   }
 
   // 7. Y-sorted Q-version avatars (Host NPC, Booth Owners, Remote Players, Local Player)
@@ -169,7 +178,15 @@ export function renderWorld(params: RenderWorldParams): void {
     const booth = boothBySlot.get(slotIndex);
     if (!booth) continue;
     const rect = getBoothRect(slotIndex);
+
+    // Suppress duplicate static copy if local player is standing at their own booth (within 90px)
+    const isSelfAtOwnBooth =
+      booth.ownerGuestId === guest.id &&
+      Math.hypot(myPosition.x - rect.standX, myPosition.y - rect.standY) <= 90;
+    if (isSelfAtOwnBooth) continue;
+
     const ownerPhase = (now / 1000) * 2.4 + slotIndex * 0.7;
+    const isHoveredOwner = hoveredAvatarKey === `booth-${booth.id}`;
     characters.push({
       y: rect.standY,
       draw: () =>
@@ -182,6 +199,7 @@ export function renderWorld(params: RenderWorldParams): void {
           walkPhase: ownerPhase,
           scale: 0.92,
           name: booth.ownerName,
+          isHovered: isHoveredOwner,
         }),
     });
   }
@@ -190,6 +208,7 @@ export function renderWorld(params: RenderWorldParams): void {
   for (const player of onlinePlayers) {
     if (player.guestId === guest.id) continue;
     const pPhase = player.isMoving ? (now / 1000) * 11 : (now / 1000) * 2.5;
+    const isHoveredRemote = hoveredAvatarKey === `player-${player.guestId}`;
     characters.push({
       y: player.y,
       draw: () =>
@@ -201,6 +220,7 @@ export function renderWorld(params: RenderWorldParams): void {
           isMoving: player.isMoving,
           walkPhase: pPhase,
           name: player.name,
+          isHovered: isHoveredRemote,
         }),
     });
   }
@@ -228,13 +248,14 @@ export function renderWorld(params: RenderWorldParams): void {
   }
 
   // 8. Floating rising EmojiBurst particles
-  drawEmojiBursts(ctx, emojiBursts, now, epochNow);
+  drawEmojiBursts(ctx, vt, emojiBursts, now, epochNow);
 
   ctx.restore();
 }
 
-function drawObsidianGrid(
+function drawFloorGrid(
   ctx: CanvasRenderingContext2D,
+  vt: VenueThemeSpec,
   camera: { x: number; y: number },
   viewportWidth: number,
   viewportHeight: number
@@ -244,13 +265,13 @@ function drawObsidianGrid(
   const startY = Math.max(0, Math.floor(camera.y / 32) * 32);
   const endY = Math.min(WORLD_HEIGHT, Math.ceil((camera.y + viewportHeight) / 32) * 32);
 
-  // World interior floor slightly distinct from out-of-bounds
-  ctx.fillStyle = '#090d12';
+  // World interior floor
+  ctx.fillStyle = vt.floorBg;
   ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
-  // Subtle 32px geek-green grid
+  // Subtle 32px grid
   ctx.lineWidth = 1;
-  ctx.strokeStyle = 'rgba(34, 197, 94, 0.055)';
+  ctx.strokeStyle = vt.gridColor;
   ctx.beginPath();
   for (let x = startX; x <= endX; x += 32) {
     ctx.moveTo(x + 0.5, startY);
@@ -262,8 +283,9 @@ function drawObsidianGrid(
   }
   ctx.stroke();
 
-  // Major 128px grid lines + pixel crosshairs
-  ctx.strokeStyle = 'rgba(34, 197, 94, 0.11)';
+  // Major 128px grid lines
+  ctx.strokeStyle = vt.plazaBorder;
+  ctx.globalAlpha = vt.isLight ? 0.45 : 0.5;
   ctx.beginPath();
   for (let x = Math.ceil(startX / 128) * 128; x <= endX; x += 128) {
     ctx.moveTo(x + 0.5, startY);
@@ -274,9 +296,10 @@ function drawObsidianGrid(
     ctx.lineTo(endX, y + 0.5);
   }
   ctx.stroke();
+  ctx.globalAlpha = 1;
 
   // World border frame & pixel corner brackets
-  ctx.strokeStyle = 'rgba(34, 197, 94, 0.28)';
+  ctx.strokeStyle = vt.plazaBorder;
   ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, WORLD_WIDTH - 2, WORLD_HEIGHT - 2);
 
@@ -288,47 +311,61 @@ function drawObsidianGrid(
     [WORLD_WIDTH, WORLD_HEIGHT, -1, -1],
   ];
   for (const [cx, cy, dx, dy] of corners) {
-    pxRect(ctx, dx > 0 ? cx : cx - cornerSize, cy, cornerSize, 3, '#22c55e');
-    pxRect(ctx, cx, dy > 0 ? cy : cy - cornerSize, 3, cornerSize, '#22c55e');
+    pxRect(ctx, dx > 0 ? cx : cx - cornerSize, cy, cornerSize, 3, vt.stageBorder);
+    pxRect(ctx, cx, dy > 0 ? cy : cy - cornerSize, 3, cornerSize, vt.stageBorder);
   }
 }
 
-function drawMainStage(ctx: CanvasRenderingContext2D, now: number): void {
+function drawMainStage(ctx: CanvasRenderingContext2D, vt: VenueThemeSpec, now: number): void {
   const { x, y, w, h } = STAGE_RECT;
 
-  // Ambient neon stage glow
+  // Ambient stage glow
   const pulse = 0.22 + 0.08 * Math.sin(now / 500);
-  ctx.fillStyle = `rgba(34, 197, 94, ${pulse * 0.35})`;
+  ctx.save();
+  ctx.globalAlpha = vt.isLight ? 0.14 : pulse * 0.35;
+  ctx.fillStyle = vt.stageBorder;
   ctx.fillRect(x - 10, y - 6, w + 20, h + 16);
+  ctx.restore();
 
   // Stage platform & stepped edge
-  pxRect(ctx, x, y, w, h, '#0d1520');
-  pxRect(ctx, x, y + h - 18, w, 18, '#132030');
-  pxRect(ctx, x, y + h - 4, w, 4, '#22c55e');
+  pxRect(ctx, x, y, w, h, vt.stageBg);
+  pxRect(
+    ctx,
+    x,
+    y + h - 18,
+    w,
+    18,
+    vt.isLight ? '#fef3c7' : vt.id === 'retro-pastel' ? '#262f52' : '#132030'
+  );
+  pxRect(ctx, x, y + h - 4, w, 4, vt.stageBorder);
 
   // Pixel border
-  ctx.strokeStyle = '#22c55e';
+  ctx.strokeStyle = vt.stageBorder;
   ctx.lineWidth = 2;
   ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
 
   // Speaker stacks on left & right of stage
   const speakerOffsets = [x + 18, x + w - 58];
   const bassBeat = Math.sin(now / 180) > 0.3 ? 1 : 0;
+  const spBody = vt.isLight ? '#292524' : '#090d12';
+  const spBorder = vt.isLight ? '#78716c' : '#334155';
+  const spCone = vt.isLight ? '#44403c' : '#1e293b';
+
   for (const sx of speakerOffsets) {
-    pxRect(ctx, sx, y + 24, 40, 108, '#090d12');
-    ctx.strokeStyle = '#334155';
+    pxRect(ctx, sx, y + 24, 40, 108, spBody);
+    ctx.strokeStyle = spBorder;
     ctx.lineWidth = 1.5;
     ctx.strokeRect(sx + 0.5, y + 24.5, 39, 107);
     // Top tweeter
-    pxRect(ctx, sx + 12, y + 36, 16, 16, '#1e293b');
-    pxRect(ctx, sx + 16, y + 40, 8, 8, '#22c55e');
+    pxRect(ctx, sx + 12, y + 36, 16, 16, spCone);
+    pxRect(ctx, sx + 16, y + 40, 8, 8, vt.stageBorder);
     // Bottom woofer pulsing
-    pxRect(ctx, sx + 8 - bassBeat, y + 68 - bassBeat, 24 + bassBeat * 2, 24 + bassBeat * 2, '#1e293b');
-    pxRect(ctx, sx + 14, y + 74, 12, 12, '#0f172a');
-    pxRect(ctx, sx + 17, y + 77, 6, 6, bassBeat ? '#4ade80' : '#16a34a');
+    pxRect(ctx, sx + 8 - bassBeat, y + 68 - bassBeat, 24 + bassBeat * 2, 24 + bassBeat * 2, spCone);
+    pxRect(ctx, sx + 14, y + 74, 12, 12, spBody);
+    pxRect(ctx, sx + 17, y + 77, 6, 6, bassBeat ? vt.stageSubtext : vt.stageBorder);
     // LED meter strip
-    pxRect(ctx, sx + 6, y + 108, 28, 6, '#1e293b');
-    pxRect(ctx, sx + 8, y + 110, 18 + bassBeat * 6, 2, '#22c55e');
+    pxRect(ctx, sx + 6, y + 108, 28, 6, spCone);
+    pxRect(ctx, sx + 8, y + 110, 18 + bassBeat * 6, 2, vt.stageBorder);
   }
 
   // Center backdrop LED screen
@@ -336,13 +373,14 @@ function drawMainStage(ctx: CanvasRenderingContext2D, now: number): void {
   const screenY = y + 14;
   const screenW = w - 152;
   const screenH = 104;
-  pxRect(ctx, screenX, screenY, screenW, screenH, '#070b10');
-  ctx.strokeStyle = 'rgba(34, 197, 94, 0.5)';
+  const screenBg = vt.isLight ? '#fffdf7' : vt.id === 'retro-pastel' ? '#141930' : '#070b10';
+  pxRect(ctx, screenX, screenY, screenW, screenH, screenBg);
+  ctx.strokeStyle = vt.stageBorder;
   ctx.lineWidth = 1.5;
   ctx.strokeRect(screenX + 0.5, screenY + 0.5, screenW - 1, screenH - 1);
 
   // Subtle scanline stripes inside LED screen
-  ctx.fillStyle = 'rgba(34, 197, 94, 0.04)';
+  ctx.fillStyle = vt.gridColor;
   for (let sy = screenY + 4; sy < screenY + screenH - 2; sy += 6) {
     ctx.fillRect(screenX + 2, sy, screenW - 4, 2);
   }
@@ -353,28 +391,38 @@ function drawMainStage(ctx: CanvasRenderingContext2D, now: number): void {
   ctx.textBaseline = 'middle';
 
   ctx.font = '800 20px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-  ctx.fillStyle = '#052e16';
-  ctx.fillText(EVENT_CONFIG.name, centerX + 2, screenY + 28);
-  ctx.fillStyle = '#4ade80';
+  if (!vt.isLight) {
+    ctx.fillStyle = '#052e16';
+    ctx.fillText(EVENT_CONFIG.name, centerX + 2, screenY + 28);
+  }
+  ctx.fillStyle = vt.isLight ? vt.stageText : vt.id === 'retro-pastel' ? '#e0e7ff' : '#4ade80';
   ctx.fillText(EVENT_CONFIG.name, centerX, screenY + 26);
 
   // Venue pill: 'Lorong AI @ One-North'
   const venueText = `📍 ${EVENT_CONFIG.venue}`;
   ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   const venueW = Math.ceil(ctx.measureText(venueText).width + 20);
-  pxRect(ctx, centerX - venueW / 2, screenY + 44, venueW, 20, '#102418');
-  ctx.strokeStyle = '#22c55e';
+  const venueBg = vt.isLight ? '#fef3c7' : vt.id === 'retro-pastel' ? '#252e54' : '#102418';
+  pxRect(ctx, centerX - venueW / 2, screenY + 44, venueW, 20, venueBg);
+  ctx.strokeStyle = vt.stageBorder;
   ctx.lineWidth = 1;
   ctx.strokeRect(centerX - venueW / 2 + 0.5, screenY + 44.5, venueW - 1, 19);
-  ctx.fillStyle = '#bbf7d0';
+  ctx.fillStyle = vt.stageSubtext;
   ctx.fillText(venueText, centerX, screenY + 54.5);
 
   // Sponsor badges: Supabase, Codex, Stripe
-  const sponsorStyles: Record<string, { bg: string; border: string; text: string; dot: string }> = {
-    Supabase: { bg: '#0b2617', border: '#22c55e', text: '#86efac', dot: '#22c55e' },
-    Codex: { bg: '#1e1030', border: '#a855f7', text: '#e9d5ff', dot: '#c084fc' },
-    Stripe: { bg: '#111936', border: '#6366f1', text: '#c7d2fe', dot: '#818cf8' },
-  };
+  const sponsorStyles: Record<string, { bg: string; border: string; text: string; dot: string }> =
+    vt.isLight
+      ? {
+          Supabase: { bg: '#ecfdf5', border: '#16a34a', text: '#14532d', dot: '#22c55e' },
+          Codex: { bg: '#f5f3ff', border: '#9333ea', text: '#581c87', dot: '#a855f7' },
+          Stripe: { bg: '#eef2ff', border: '#4f46e5', text: '#312e81', dot: '#6366f1' },
+        }
+      : {
+          Supabase: { bg: '#0b2617', border: '#22c55e', text: '#86efac', dot: '#22c55e' },
+          Codex: { bg: '#1e1030', border: '#a855f7', text: '#e9d5ff', dot: '#c084fc' },
+          Stripe: { bg: '#111936', border: '#6366f1', text: '#c7d2fe', dot: '#818cf8' },
+        };
 
   const badgeW = 104;
   const badgeH = 22;
@@ -406,21 +454,27 @@ function drawMainStage(ctx: CanvasRenderingContext2D, now: number): void {
   for (let i = 0; i < lightCount; i++) {
     const lx = x + 20 + i * lightStep;
     const active = Math.floor(now / 220 + i) % 3 === 0;
-    pxRect(ctx, lx - 3, y + h - 10, 6, 4, active ? '#86efac' : '#14532d');
+    const offColor = vt.isLight ? '#fde68a' : vt.id === 'retro-pastel' ? '#312e81' : '#14532d';
+    pxRect(ctx, lx - 3, y + h - 10, 6, 4, active ? vt.stageSubtext : offColor);
   }
 }
 
-function drawLobbyPlaza(ctx: CanvasRenderingContext2D, lang: Language, now: number): void {
+function drawLobbyPlaza(
+  ctx: CanvasRenderingContext2D,
+  vt: VenueThemeSpec,
+  lang: Language,
+  now: number
+): void {
   const plazaW = 680;
   const plazaH = 114;
   const px = Math.round(LOBBY_SPAWN.x - plazaW / 2);
   const py = Math.round(LOBBY_SPAWN.y - plazaH / 2);
 
-  // Subtle dark slate plaza floor pad
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+  // Plaza floor pad
+  ctx.fillStyle = vt.plazaBg;
   ctx.fillRect(px, py, plazaW, plazaH);
 
-  ctx.strokeStyle = 'rgba(34, 197, 94, 0.18)';
+  ctx.strokeStyle = vt.plazaBorder;
   ctx.lineWidth = 1;
   ctx.strokeRect(px + 0.5, py + 0.5, plazaW - 1, plazaH - 1);
 
@@ -432,22 +486,26 @@ function drawLobbyPlaza(ctx: CanvasRenderingContext2D, lang: Language, now: numb
     [px + plazaW, py + plazaH, -1, -1],
   ];
   for (const [cx, cy, dx, dy] of corners) {
-    pxRect(ctx, dx > 0 ? cx : cx - 10, cy, 10, 2, 'rgba(34, 197, 94, 0.45)');
-    pxRect(ctx, cx, dy > 0 ? cy : cy - 10, 2, 10, 'rgba(34, 197, 94, 0.45)');
+    pxRect(ctx, dx > 0 ? cx : cx - 10, cy, 10, 2, vt.stageBorder);
+    pxRect(ctx, cx, dy > 0 ? cy : cy - 10, 2, 10, vt.stageBorder);
   }
 
   // Center spawn medallion ring
-  const pulse = 0.25 + 0.1 * Math.sin(now / 600);
-  ctx.strokeStyle = `rgba(34, 197, 94, ${pulse})`;
+  const pulse = 0.3 + 0.14 * Math.sin(now / 600);
+  ctx.save();
+  ctx.globalAlpha = pulse;
+  ctx.strokeStyle = vt.stageBorder;
   ctx.lineWidth = 1.5;
   ctx.strokeRect(LOBBY_SPAWN.x - 42, LOBBY_SPAWN.y - 24, 84, 48);
+  ctx.restore();
 
   // Floor stencil labels
   ctx.save();
   ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(134, 239, 172, 0.42)';
+  ctx.globalAlpha = vt.isLight ? 0.72 : 0.52;
+  ctx.fillStyle = vt.stageSubtext;
   ctx.fillText(
     lang === 'zh' ? '▲ 主舞台 MAIN STAGE' : '▲ MAIN STAGE',
     LOBBY_SPAWN.x,
@@ -466,12 +524,16 @@ function drawLobbyPlaza(ctx: CanvasRenderingContext2D, lang: Language, now: numb
   ctx.restore();
 }
 
-function drawExpoGridHeader(ctx: CanvasRenderingContext2D, lang: Language): void {
+function drawExpoGridHeader(
+  ctx: CanvasRenderingContext2D,
+  vt: VenueThemeSpec,
+  lang: Language
+): void {
   ctx.save();
   ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+  ctx.fillStyle = vt.boothSubColor;
   const label =
     lang === 'zh'
       ? '━━  黑客松展区 · 4×6 = 24 个展位  ━━'
@@ -482,6 +544,7 @@ function drawExpoGridHeader(ctx: CanvasRenderingContext2D, lang: Language): void
 
 function drawBoothSlot(
   ctx: CanvasRenderingContext2D,
+  vt: VenueThemeSpec,
   opts: {
     slotIndex: number;
     booth: Booth | null;
@@ -498,33 +561,30 @@ function drawBoothSlot(
   if (!booth) {
     // --- UNCLAIMED SLOT ---
     ctx.save();
-    ctx.fillStyle = isHovered || isSelected ? 'rgba(16, 40, 26, 0.72)' : 'rgba(13, 19, 28, 0.65)';
+    ctx.fillStyle = isHovered || isSelected ? vt.plazaBg : vt.emptySlotBg;
     ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 
-    const pulse = 0.45 + 0.2 * Math.sin(now / 550 + slotIndex * 0.4);
-    ctx.strokeStyle =
-      isSelected
-        ? '#86efac'
-        : isHovered
-          ? '#4ade80'
-          : `rgba(34, 197, 94, ${pulse})`;
+    const pulse = 0.55 + 0.25 * Math.sin(now / 550 + slotIndex * 0.4);
+    ctx.globalAlpha = isSelected || isHovered ? 1 : pulse;
+    ctx.strokeStyle = isSelected || isHovered ? vt.stageBorder : vt.emptySlotBorder;
     ctx.lineWidth = isSelected || isHovered ? 2 : 1.5;
     ctx.setLineDash([7, 5]);
     ctx.strokeRect(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2);
     ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
 
     // Top-left slot number
     ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(134, 239, 172, 0.55)';
+    ctx.fillStyle = vt.boothSubColor;
     ctx.fillText(slotLabel, rect.x + 10, rect.y + 9);
 
     // Center '+ Claim Booth' / '+ 认领展位'
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '700 13px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-    ctx.fillStyle = isHovered || isSelected ? '#86efac' : '#4ade80';
+    ctx.fillStyle = vt.emptySlotText;
     ctx.fillText(
       lang === 'zh' ? '+ 认领展位' : '+ Claim Booth',
       rect.centerX,
@@ -532,7 +592,7 @@ function drawBoothSlot(
     );
 
     ctx.font = '500 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.7)';
+    ctx.fillStyle = vt.boothSubColor;
     ctx.fillText(
       lang === 'zh' ? '点击入驻你的项目' : 'Click to claim slot',
       rect.centerX,
@@ -547,14 +607,23 @@ function drawBoothSlot(
 
   ctx.save();
 
-  // Outer glow on hover / selection / ambient
+  // Outer glow on hover / selection
   if (isSelected || isHovered) {
     ctx.fillStyle = theme.glow;
     ctx.fillRect(rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8);
   }
 
-  // Main booth body
-  pxRect(ctx, rect.x, rect.y, rect.w, rect.h, theme.bg);
+  // Main booth body using venueTheme boothCardBg (or rich themed card in neon-geek)
+  const cardBg = vt.id === 'neon-geek' ? theme.bg : vt.boothCardBg;
+  pxRect(ctx, rect.x, rect.y, rect.w, rect.h, cardBg);
+
+  // Subtle top tint inside light/dusk card
+  if (vt.id !== 'neon-geek') {
+    ctx.save();
+    ctx.globalAlpha = vt.isLight ? 0.08 : 0.16;
+    pxRect(ctx, rect.x, rect.y, rect.w, rect.h, theme.primary);
+    ctx.restore();
+  }
 
   // Top pixel awning stripes
   const awningH = 12;
@@ -564,26 +633,42 @@ function drawBoothSlot(
     const isAlt = Math.floor(sx / stripeW) % 2 === 0;
     pxRect(ctx, rect.x + sx, rect.y, sw, awningH, isAlt ? theme.primary : theme.secondary);
   }
-  pxRect(ctx, rect.x, rect.y + awningH, rect.w, 2, '#090d12');
+  pxRect(ctx, rect.x, rect.y + awningH, rect.w, 2, vt.isLight ? theme.border : '#090d12');
 
   // Front counter rail at bottom of booth
-  pxRect(ctx, rect.x, rect.y + rect.h - 24, rect.w, 24, 'rgba(9, 13, 18, 0.72)');
+  pxRect(
+    ctx,
+    rect.x,
+    rect.y + rect.h - 24,
+    rect.w,
+    24,
+    vt.isLight ? 'rgba(245, 240, 232, 0.92)' : 'rgba(9, 13, 18, 0.72)'
+  );
   pxRect(ctx, rect.x, rect.y + rect.h - 25, rect.w, 2, theme.border);
 
   // Crisp pixel border
-  ctx.strokeStyle = isSelected ? '#ffffff' : isHovered ? theme.secondary : theme.border;
+  ctx.strokeStyle = isSelected
+    ? vt.isLight
+      ? '#1c1917'
+      : '#ffffff'
+    : isHovered
+      ? vt.isLight
+        ? theme.primary
+        : theme.secondary
+      : theme.border;
   ctx.lineWidth = isSelected ? 2.5 : 2;
   ctx.strokeRect(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2);
 
   // Top-left slot number badge
-  pxRect(ctx, rect.x + 8, rect.y + 18, 30, 16, 'rgba(9, 13, 18, 0.85)');
+  const badgeBg = vt.isLight ? '#fafaf9' : 'rgba(9, 13, 18, 0.85)';
+  pxRect(ctx, rect.x + 8, rect.y + 18, 30, 16, badgeBg);
   ctx.strokeStyle = theme.border;
   ctx.lineWidth = 1;
   ctx.strokeRect(rect.x + 8.5, rect.y + 18.5, 29, 15);
   ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = theme.secondary;
+  ctx.fillStyle = vt.isLight ? vt.boothTitleColor : theme.secondary;
   ctx.fillText(slotLabel, rect.x + 23, rect.y + 26.5);
 
   // Top-right corner: unmistakable high-contrast DEMO badge when booth.isDemo === true
@@ -594,7 +679,7 @@ function drawBoothSlot(
     const demoY = rect.y + 17;
     pxRect(ctx, demoX - 1, demoY - 1, demoW + 2, demoH + 2, '#090d12');
     pxRect(ctx, demoX, demoY, demoW, demoH, '#facc15');
-    ctx.strokeStyle = '#fef08a';
+    ctx.strokeStyle = vt.isLight ? '#a16207' : '#fef08a';
     ctx.lineWidth = 1;
     ctx.strokeRect(demoX + 0.5, demoY + 0.5, demoW - 1, demoH - 1);
     ctx.font = '900 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
@@ -608,15 +693,15 @@ function drawBoothSlot(
     const liveH = 16;
     const liveX = rect.x + rect.w - liveW - 8;
     const liveY = rect.y + 18;
-    pxRect(ctx, liveX, liveY, liveW, liveH, 'rgba(6, 40, 20, 0.9)');
-    ctx.strokeStyle = '#22c55e';
+    pxRect(ctx, liveX, liveY, liveW, liveH, vt.isLight ? '#dcfce7' : 'rgba(6, 40, 20, 0.9)');
+    ctx.strokeStyle = vt.isLight ? '#16a34a' : '#22c55e';
     ctx.lineWidth = 1;
     ctx.strokeRect(liveX + 0.5, liveY + 0.5, liveW - 1, liveH - 1);
-    pxRect(ctx, liveX + 5, liveY + 6, 4, 4, '#4ade80');
+    pxRect(ctx, liveX + 5, liveY + 6, 4, 4, vt.isLight ? '#16a34a' : '#4ade80');
     ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#86efac';
+    ctx.fillStyle = vt.isLight ? '#14532d' : '#86efac';
     ctx.fillText('LIVE', liveX + 12, liveY + liveH / 2 + 0.5);
   }
 
@@ -624,7 +709,7 @@ function drawBoothSlot(
   ctx.font = '800 13px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = vt.boothTitleColor;
   const title = truncateText(ctx, booth.projectName, rect.w - 20);
   ctx.fillText(title, rect.x + 10, rect.y + 52);
 
@@ -637,11 +722,18 @@ function drawBoothSlot(
     const tag = truncateText(ctx, rawTag, 76);
     const tagW = Math.ceil(ctx.measureText(tag).width + 12);
     if (tagX + tagW > rect.x + rect.w - 8) break;
-    pxRect(ctx, tagX, tagY, tagW, 17, 'rgba(15, 23, 42, 0.85)');
+    pxRect(
+      ctx,
+      tagX,
+      tagY,
+      tagW,
+      17,
+      vt.isLight ? '#f5f5f4' : 'rgba(15, 23, 42, 0.85)'
+    );
     ctx.strokeStyle = theme.border;
     ctx.lineWidth = 1;
     ctx.strokeRect(tagX + 0.5, tagY + 0.5, tagW - 1, 16);
-    ctx.fillStyle = theme.secondary;
+    ctx.fillStyle = vt.isLight ? '#292524' : theme.secondary;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(tag, tagX + 6, tagY + 9);
@@ -652,7 +744,7 @@ function drawBoothSlot(
   ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = vt.boothSubColor;
   const byLabel = truncateText(ctx, booth.ownerName, rect.w - 110);
   ctx.fillText(byLabel, rect.x + 54, rect.y + rect.h - 12);
 
@@ -661,29 +753,41 @@ function drawBoothSlot(
   const likesW = Math.ceil(ctx.measureText(likesText).width + 12);
   const likesX = rect.x + rect.w - likesW - 8;
   const likesY = rect.y + rect.h - 20;
-  pxRect(ctx, likesX, likesY, likesW, 16, 'rgba(15, 23, 42, 0.92)');
-  ctx.strokeStyle = '#fb7185';
+  pxRect(ctx, likesX, likesY, likesW, 16, vt.isLight ? '#fff1f2' : 'rgba(15, 23, 42, 0.92)');
+  ctx.strokeStyle = vt.isLight ? '#e11d48' : '#fb7185';
   ctx.lineWidth = 1;
   ctx.strokeRect(likesX + 0.5, likesY + 0.5, likesW - 1, 15);
-  ctx.fillStyle = '#fda4af';
+  ctx.fillStyle = vt.isLight ? '#be123c' : '#fda4af';
   ctx.textAlign = 'center';
   ctx.fillText(likesText, likesX + likesW / 2, likesY + 8.5);
 
   ctx.restore();
 }
 
-function drawWalkTarget(ctx: CanvasRenderingContext2D, x: number, y: number, now: number): void {
+function drawWalkTarget(
+  ctx: CanvasRenderingContext2D,
+  vt: VenueThemeSpec,
+  x: number,
+  y: number,
+  now: number
+): void {
   const pulse = 8 + Math.sin(now / 120) * 2;
   ctx.save();
-  ctx.strokeStyle = 'rgba(74, 222, 128, 0.85)';
+  ctx.strokeStyle = vt.stageBorder;
   ctx.lineWidth = 2;
-  ctx.strokeRect(Math.round(x - pulse), Math.round(y - pulse * 0.5), Math.round(pulse * 2), Math.round(pulse));
-  pxRect(ctx, x - 2, y - 2, 4, 4, '#22c55e');
+  ctx.strokeRect(
+    Math.round(x - pulse),
+    Math.round(y - pulse * 0.5),
+    Math.round(pulse * 2),
+    Math.round(pulse)
+  );
+  pxRect(ctx, x - 2, y - 2, 4, 4, vt.stageBorder);
   ctx.restore();
 }
 
 function drawEmojiBursts(
   ctx: CanvasRenderingContext2D,
+  vt: VenueThemeSpec,
   emojiBursts: EmojiBurst[],
   animNow: number,
   epochNow: number
@@ -711,11 +815,93 @@ function drawEmojiBursts(
 
     if (burst.senderName && t < 0.75) {
       ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+      ctx.fillStyle = vt.isLight ? 'rgba(28, 25, 23, 0.85)' : 'rgba(226, 232, 240, 0.85)';
       ctx.fillText(burst.senderName, bx, by + 16);
     }
   }
   ctx.restore();
+}
+
+export interface HoveredAvatarTarget {
+  key: string;
+  name: string;
+  avatar: AvatarConfig;
+  email?: string;
+  socialHandle?: string;
+  boothBadge?: string;
+  worldX: number;
+  worldY: number;
+}
+
+/**
+ * Hit-test claimed booth owner avatars (standX, standY) and remote onlinePlayers avatars.
+ */
+export function hitTestAvatar(
+  worldX: number,
+  worldY: number,
+  guest: GuestProfile,
+  booths: Booth[],
+  onlinePlayers: OnlinePlayer[]
+): HoveredAvatarTarget | null {
+  const boothByOwner = new Map<string, Booth>();
+  const boothBySlot = new Map<number, Booth>();
+  for (const b of booths) {
+    boothBySlot.set(b.slotIndex, b);
+    if (!b.isDemo && b.ownerGuestId) {
+      boothByOwner.set(b.ownerGuestId, b);
+    }
+  }
+
+  // 1. Check remote online players
+  for (const player of onlinePlayers) {
+    if (player.guestId === guest.id) continue;
+    if (
+      Math.abs(worldX - player.x) <= 28 &&
+      worldY >= player.y - 54 &&
+      worldY <= player.y + 18
+    ) {
+      const ownedBooth = boothByOwner.get(player.guestId);
+      const slotStr = ownedBooth
+        ? `#${String(ownedBooth.slotIndex + 1).padStart(2, '0')} · ${ownedBooth.projectName}`
+        : undefined;
+      return {
+        key: `player-${player.guestId}`,
+        name: player.name,
+        avatar: player.avatar,
+        email: player.email || ownedBooth?.ownerEmail,
+        socialHandle: player.socialHandle || ownedBooth?.ownerSocial,
+        boothBadge: slotStr,
+        worldX: player.x,
+        worldY: player.y,
+      };
+    }
+  }
+
+  // 2. Check claimed booth owner avatars at standX, standY
+  for (let slotIndex = 0; slotIndex < TOTAL_BOOTHS; slotIndex++) {
+    const booth = boothBySlot.get(slotIndex);
+    if (!booth) continue;
+    const rect = getBoothRect(slotIndex);
+    if (
+      Math.abs(worldX - rect.standX) <= 28 &&
+      worldY >= rect.standY - 54 &&
+      worldY <= rect.standY + 18
+    ) {
+      const isMe = booth.ownerGuestId === guest.id;
+      return {
+        key: `booth-${booth.id}`,
+        name: isMe ? guest.name || booth.ownerName : booth.ownerName,
+        avatar: isMe ? guest.avatar : booth.ownerAvatar,
+        email: isMe ? guest.email || booth.ownerEmail : booth.ownerEmail,
+        socialHandle: isMe ? guest.socialHandle || booth.ownerSocial : booth.ownerSocial,
+        boothBadge: `#${String(booth.slotIndex + 1).padStart(2, '0')} · ${booth.projectName}`,
+        worldX: rect.standX,
+        worldY: rect.standY,
+      };
+    }
+  }
+
+  return null;
 }
 
 export type WorldHitResult =
