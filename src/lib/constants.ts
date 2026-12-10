@@ -1,4 +1,10 @@
-import type { AvatarAccessory, Booth, BoothThemeId, QuickEmoji } from '@/types';
+import type {
+  AvatarAccessory,
+  Booth,
+  BoothThemeId,
+  QuickEmoji,
+  VenueThemeId,
+} from '@/types';
 
 export const EVENT_CONFIG = {
   id: 'supabase-builder-day-sg',
@@ -74,6 +80,94 @@ export interface BoothThemePalette {
   border: string;
   glow: string;
 }
+
+export interface VenueThemeSpec {
+  id: VenueThemeId;
+  labelEn: string;
+  labelZh: string;
+  isLight: boolean;
+  swatch: string;
+  floorBg: string;
+  gridColor: string;
+  plazaBg: string;
+  plazaBorder: string;
+  stageBg: string;
+  stageBorder: string;
+  stageText: string;
+  stageSubtext: string;
+  boothCardBg: string;
+  boothTitleColor: string;
+  boothSubColor: string;
+  emptySlotBg: string;
+  emptySlotBorder: string;
+  emptySlotText: string;
+}
+
+export const VENUE_THEMES: Record<VenueThemeId, VenueThemeSpec> = {
+  'neon-geek': {
+    id: 'neon-geek',
+    labelEn: 'Neon Geek',
+    labelZh: '极客霓虹',
+    isLight: false,
+    swatch: '#22c55e',
+    floorBg: '#090d12',
+    gridColor: 'rgba(34, 197, 94, 0.08)',
+    plazaBg: 'rgba(15, 23, 42, 0.55)',
+    plazaBorder: 'rgba(34, 197, 94, 0.25)',
+    stageBg: '#0b1320',
+    stageBorder: '#22c55e',
+    stageText: '#f8fafc',
+    stageSubtext: '#86efac',
+    boothCardBg: '#0f172a',
+    boothTitleColor: '#f8fafc',
+    boothSubColor: '#94a3b8',
+    emptySlotBg: 'rgba(15, 23, 42, 0.45)',
+    emptySlotBorder: 'rgba(34, 197, 94, 0.45)',
+    emptySlotText: '#86efac',
+  },
+  'warm-daylight': {
+    id: 'warm-daylight',
+    labelEn: 'Warm Daylight',
+    labelZh: '暖阳展厅',
+    isLight: true,
+    swatch: '#f59e0b',
+    floorBg: '#f4efe6',
+    gridColor: 'rgba(120, 102, 82, 0.12)',
+    plazaBg: 'rgba(255, 250, 240, 0.85)',
+    plazaBorder: 'rgba(180, 145, 100, 0.45)',
+    stageBg: '#fffaf0',
+    stageBorder: '#d97706',
+    stageText: '#1c1917',
+    stageSubtext: '#b45309',
+    boothCardBg: '#ffffff',
+    boothTitleColor: '#1c1917',
+    boothSubColor: '#57534e',
+    emptySlotBg: 'rgba(255, 255, 255, 0.72)',
+    emptySlotBorder: 'rgba(180, 145, 100, 0.65)',
+    emptySlotText: '#92400e',
+  },
+  'retro-pastel': {
+    id: 'retro-pastel',
+    labelEn: 'Cozy Dusk',
+    labelZh: '柔和暮色',
+    isLight: false,
+    swatch: '#818cf8',
+    floorBg: '#161b2e',
+    gridColor: 'rgba(148, 163, 224, 0.1)',
+    plazaBg: 'rgba(30, 38, 66, 0.65)',
+    plazaBorder: 'rgba(129, 140, 248, 0.35)',
+    stageBg: '#1e2542',
+    stageBorder: '#818cf8',
+    stageText: '#f1f5f9',
+    stageSubtext: '#c7d2fe',
+    boothCardBg: '#1e2640',
+    boothTitleColor: '#f8fafc',
+    boothSubColor: '#cbd5e1',
+    emptySlotBg: 'rgba(30, 38, 66, 0.55)',
+    emptySlotBorder: 'rgba(129, 140, 248, 0.5)',
+    emptySlotText: '#c7d2fe',
+  },
+};
 
 export const BOOTH_THEMES: Record<BoothThemeId, BoothThemePalette> = {
   'hacker-green': {
@@ -168,6 +262,8 @@ export const SEED_DEMO_BOOTHS: Booth[] = [
     slotIndex: 0,
     ownerGuestId: 'demo-host-1',
     ownerName: 'Lorong Host',
+    ownerEmail: 'host@lorong.ai',
+    ownerSocial: '@lorong_ai',
     ownerAvatar: {
       skinColor: '#f1c27d',
       hairColor: '#0f172a',
@@ -191,6 +287,8 @@ export const SEED_DEMO_BOOTHS: Booth[] = [
     slotIndex: 1,
     ownerGuestId: 'demo-host-2',
     ownerName: 'SupaBot#01',
+    ownerEmail: 'builders@supabase.io',
+    ownerSocial: '@supabase',
     ownerAvatar: {
       skinColor: '#ffdbac',
       hairColor: '#f97316',
@@ -214,6 +312,8 @@ export const SEED_DEMO_BOOTHS: Booth[] = [
     slotIndex: 2,
     ownerGuestId: 'demo-host-3',
     ownerName: 'CodexRunner',
+    ownerEmail: 'codex-sg@openai.com',
+    ownerSocial: '@OpenAIDevs',
     ownerAvatar: {
       skinColor: '#c68642',
       hairColor: '#0f172a',
@@ -237,6 +337,8 @@ export const SEED_DEMO_BOOTHS: Booth[] = [
     slotIndex: 3,
     ownerGuestId: 'demo-host-4',
     ownerName: 'PayCraft#88',
+    ownerEmail: 'devrel-sg@stripe.com',
+    ownerSocial: '@StripeDev',
     ownerAvatar: {
       skinColor: '#8d5524',
       hairColor: '#facc15',

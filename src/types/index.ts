@@ -15,10 +15,13 @@ export type BoothThemeId =
   | 'cyber-orange'
   | 'neon-pink';
 
+export type VenueThemeId = 'neon-geek' | 'warm-daylight' | 'retro-pastel';
+
 export interface GuestProfile {
   id: string;
   name: string;
   email?: string;
+  socialHandle?: string;
   avatar: AvatarConfig;
 }
 
@@ -29,6 +32,7 @@ export interface Booth {
   ownerGuestId: string;
   ownerName: string;
   ownerEmail?: string;
+  ownerSocial?: string;
   ownerAvatar: AvatarConfig;
   projectName: string;
   tagline: string;
@@ -54,6 +58,8 @@ export interface BoothComment {
 export interface OnlinePlayer {
   guestId: string;
   name: string;
+  email?: string;
+  socialHandle?: string;
   avatar: AvatarConfig;
   x: number;
   y: number;
@@ -83,4 +89,5 @@ export interface BoothInput {
   theme: BoothThemeId;
   ownerName?: string;
   ownerEmail?: string;
+  ownerSocial?: string;
 }
