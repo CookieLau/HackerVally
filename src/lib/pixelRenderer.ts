@@ -1,13 +1,14 @@
 import {
+  BOOTH_COLS,
   BOOTH_THEMES,
   EVENT_CONFIG,
   LOBBY_SPAWN,
   STAGE_RECT,
-  TOTAL_BOOTHS,
   VENUE_THEMES,
-  WORLD_HEIGHT,
   WORLD_WIDTH,
   getBoothRect,
+  getDynamicBoothCount,
+  getWorldHeight,
 } from '@/lib/constants';
 import type { VenueThemeSpec } from '@/lib/constants';
 import { drawQAvatar, pxRect } from '@/lib/pixelSprites';
@@ -97,6 +98,8 @@ export function renderWorld(params: RenderWorldParams): void {
   } = params;
 
   const vt = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['neon-geek'];
+  const totalBooths = getDynamicBoothCount(booths);
+  const worldHeight = getWorldHeight(totalBooths);
 
   // 1. Clear full viewport with venue floor background
   ctx.fillStyle = vt.floorBg;
@@ -106,7 +109,7 @@ export function renderWorld(params: RenderWorldParams): void {
   ctx.translate(-Math.round(camera.x), -Math.round(camera.y));
 
   // 2. Floor grid & world perimeter
-  drawFloorGrid(ctx, vt, camera, viewportWidth, viewportHeight);
+  drawFloorGrid(ctx, vt, camera, viewportWidth, viewportHeight, worldHeight);
 
   // 3. Central Lobby Plaza (open walkable floor area)
   drawLobbyPlaza(ctx, vt, lang, now);
@@ -114,17 +117,22 @@ export function renderWorld(params: RenderWorldParams): void {
   // 4. North Main Stage
   drawMainStage(ctx, vt, now);
 
-  // 5. Expo Booth Grid header & 24 booth boards
+  // 5. Expo Booth Grid header & dynamic booth boards
   const boothBySlot = new Map<number, Booth>();
   for (const b of booths) {
-    if (b.slotIndex >= 0 && b.slotIndex < TOTAL_BOOTHS) {
+    if (b.slotIndex >= 0 && b.slotIndex < totalBooths) {
       boothBySlot.set(b.slotIndex, b);
     }
   }
 
-  drawExpoGridHeader(ctx, vt, lang);
+  drawExpoGridHeader(ctx, vt, lang, totalBooths);
 
-  for (let slotIndex = 0; slotIndex < TOTAL_BOOTHS; slotIndex++) {
+  const visibleTop = camera.y - 60;
+  const visibleBottom = camera.y + viewportHeight + 60;
+
+  for (let slotIndex = 0; slotIndex < totalBooths; slotIndex++) {
+    const rect = getBoothRect(slotIndex);
+    if (rect.y + rect.h < visibleTop || rect.y > visibleBottom) continue;
     const booth = boothBySlot.get(slotIndex) ?? null;
     drawBoothSlot(ctx, vt, {
       slotIndex,
@@ -174,10 +182,11 @@ export function renderWorld(params: RenderWorldParams): void {
   });
 
   // Booth owner Q-avatars standing at standX / standY
-  for (let slotIndex = 0; slotIndex < TOTAL_BOOTHS; slotIndex++) {
+  for (let slotIndex = 0; slotIndex < totalBooths; slotIndex++) {
     const booth = boothBySlot.get(slotIndex);
     if (!booth) continue;
     const rect = getBoothRect(slotIndex);
+    if (rect.standY + 30 < visibleTop || rect.standY - 60 > visibleBottom) continue;
 
     // Suppress duplicate static copy if local player is standing at their own booth (within 90px)
     const isSelfAtOwnBooth =
@@ -258,16 +267,17 @@ function drawFloorGrid(
   vt: VenueThemeSpec,
   camera: { x: number; y: number },
   viewportWidth: number,
-  viewportHeight: number
+  viewportHeight: number,
+  worldHeight: number
 ): void {
   const startX = Math.max(0, Math.floor(camera.x / 32) * 32);
   const endX = Math.min(WORLD_WIDTH, Math.ceil((camera.x + viewportWidth) / 32) * 32);
   const startY = Math.max(0, Math.floor(camera.y / 32) * 32);
-  const endY = Math.min(WORLD_HEIGHT, Math.ceil((camera.y + viewportHeight) / 32) * 32);
+  const endY = Math.min(worldHeight, Math.ceil((camera.y + viewportHeight) / 32) * 32);
 
   // World interior floor
   ctx.fillStyle = vt.floorBg;
-  ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+  ctx.fillRect(0, 0, WORLD_WIDTH, worldHeight);
 
   // Subtle 32px grid
   ctx.lineWidth = 1;
@@ -301,14 +311,14 @@ function drawFloorGrid(
   // World border frame & pixel corner brackets
   ctx.strokeStyle = vt.plazaBorder;
   ctx.lineWidth = 2;
-  ctx.strokeRect(1, 1, WORLD_WIDTH - 2, WORLD_HEIGHT - 2);
+  ctx.strokeRect(1, 1, WORLD_WIDTH - 2, worldHeight - 2);
 
   const cornerSize = 20;
   const corners = [
     [0, 0, 1, 1],
     [WORLD_WIDTH, 0, -1, 1],
-    [0, WORLD_HEIGHT, 1, -1],
-    [WORLD_WIDTH, WORLD_HEIGHT, -1, -1],
+    [0, worldHeight, 1, -1],
+    [WORLD_WIDTH, worldHeight, -1, -1],
   ];
   for (const [cx, cy, dx, dy] of corners) {
     pxRect(ctx, dx > 0 ? cx : cx - cornerSize, cy, cornerSize, 3, vt.stageBorder);
@@ -517,7 +527,7 @@ function drawLobbyPlaza(
     LOBBY_SPAWN.y
   );
   ctx.fillText(
-    lang === 'zh' ? '▼ 下方 24 个黑客松展位' : '▼ 24 EXPO BOOTHS BELOW',
+    lang === 'zh' ? '▼ 下方黑客松展区（滚轮可自由浏览）' : '▼ EXPO BOOTHS BELOW (SCROLL TO EXPLORE)',
     LOBBY_SPAWN.x,
     py + plazaH - 15
   );
@@ -527,8 +537,10 @@ function drawLobbyPlaza(
 function drawExpoGridHeader(
   ctx: CanvasRenderingContext2D,
   vt: VenueThemeSpec,
-  lang: Language
+  lang: Language,
+  totalBooths: number
 ): void {
+  const rows = Math.ceil(totalBooths / BOOTH_COLS);
   ctx.save();
   ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.textAlign = 'center';
@@ -536,8 +548,8 @@ function drawExpoGridHeader(
   ctx.fillStyle = vt.boothSubColor;
   const label =
     lang === 'zh'
-      ? '━━  黑客松展区 · 4×6 = 24 个展位  ━━'
-      : '━━  EXPO HALL · 4×6 = 24 BUILDER BOOTHS  ━━';
+      ? `━━  黑客松展区 · ${rows}×6 = ${totalBooths} 个展位（随提交自动扩容）  ━━`
+      : `━━  EXPO BOOTHS · ${rows}×6 = ${totalBooths} SLOTS (AUTO-EXPANDS 100+)  ━━`;
   ctx.fillText(label, WORLD_WIDTH / 2, 375);
   ctx.restore();
 }
@@ -661,15 +673,16 @@ function drawBoothSlot(
 
   // Top-left slot number badge
   const badgeBg = vt.isLight ? '#fafaf9' : 'rgba(9, 13, 18, 0.85)';
-  pxRect(ctx, rect.x + 8, rect.y + 18, 30, 16, badgeBg);
+  const slotBadgeW = Math.max(30, slotLabel.length * 7 + 8);
+  pxRect(ctx, rect.x + 8, rect.y + 18, slotBadgeW, 16, badgeBg);
   ctx.strokeStyle = theme.border;
   ctx.lineWidth = 1;
-  ctx.strokeRect(rect.x + 8.5, rect.y + 18.5, 29, 15);
+  ctx.strokeRect(rect.x + 8.5, rect.y + 18.5, slotBadgeW - 1, 15);
   ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = vt.isLight ? vt.boothTitleColor : theme.secondary;
-  ctx.fillText(slotLabel, rect.x + 23, rect.y + 26.5);
+  ctx.fillText(slotLabel, rect.x + 8 + slotBadgeW / 2, rect.y + 26.5);
 
   // Top-right corner: unmistakable high-contrast DEMO badge when booth.isDemo === true
   if (booth.isDemo) {
@@ -878,7 +891,8 @@ export function hitTestAvatar(
   }
 
   // 2. Check claimed booth owner avatars at standX, standY
-  for (let slotIndex = 0; slotIndex < TOTAL_BOOTHS; slotIndex++) {
+  const totalBooths = getDynamicBoothCount(booths);
+  for (let slotIndex = 0; slotIndex < totalBooths; slotIndex++) {
     const booth = boothBySlot.get(slotIndex);
     if (!booth) continue;
     const rect = getBoothRect(slotIndex);
@@ -932,8 +946,11 @@ export function hitTestWorld(
     boothBySlot.set(b.slotIndex, b);
   }
 
-  // 2. Check all 24 booth slots (board rect or owner avatar standing in front)
-  for (let slotIndex = 0; slotIndex < TOTAL_BOOTHS; slotIndex++) {
+  const totalBooths = getDynamicBoothCount(booths);
+  const worldHeight = getWorldHeight(totalBooths);
+
+  // 2. Check all dynamic booth slots (board rect or owner avatar standing in front)
+  for (let slotIndex = 0; slotIndex < totalBooths; slotIndex++) {
     const rect = getBoothRect(slotIndex);
     const booth = boothBySlot.get(slotIndex) ?? null;
 
@@ -958,15 +975,22 @@ export function hitTestWorld(
   return {
     type: 'ground',
     x: Math.max(24, Math.min(WORLD_WIDTH - 24, worldX)),
-    y: Math.max(28, Math.min(WORLD_HEIGHT - 28, worldY)),
+    y: Math.max(40, Math.min(worldHeight - 40, worldY)),
   };
 }
 
 /**
  * Check whether a player foot position (x, y) collides with solid booth/stage structures.
  */
-export function isPositionBlocked(x: number, y: number): boolean {
-  if (x < 22 || x > WORLD_WIDTH - 22 || y < 28 || y > WORLD_HEIGHT - 24) {
+export function isPositionBlocked(
+  x: number,
+  y: number,
+  booths: Pick<Booth, 'slotIndex'>[] = []
+): boolean {
+  const totalBooths = getDynamicBoothCount(booths);
+  const worldHeight = getWorldHeight(totalBooths);
+
+  if (x < 22 || x > WORLD_WIDTH - 22 || y < 28 || y > worldHeight - 24) {
     return true;
   }
 
@@ -980,8 +1004,8 @@ export function isPositionBlocked(x: number, y: number): boolean {
     return true;
   }
 
-  // Booth boards (inset slightly so all 24 aisles remain comfortably walkable)
-  for (let i = 0; i < TOTAL_BOOTHS; i++) {
+  // Booth boards (inset slightly so all aisles remain comfortably walkable)
+  for (let i = 0; i < totalBooths; i++) {
     const r = getBoothRect(i);
     if (x >= r.x + 8 && x <= r.x + r.w - 8 && y >= r.y + 18 && y <= r.y + r.h - 2) {
       return true;

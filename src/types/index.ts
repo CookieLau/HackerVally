@@ -17,6 +17,13 @@ export type BoothThemeId =
 
 export type VenueThemeId = 'neon-geek' | 'warm-daylight' | 'retro-pastel';
 
+export interface BoothMediaItem {
+  id: string;
+  type: 'image' | 'video';
+  url: string;
+  caption?: string;
+}
+
 export interface GuestProfile {
   id: string;
   name: string;
@@ -41,6 +48,8 @@ export interface Booth {
   theme: BoothThemeId;
   likesCount: number;
   isDemo: boolean;
+  media?: BoothMediaItem[];
+  highlights?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -90,4 +99,6 @@ export interface BoothInput {
   ownerName?: string;
   ownerEmail?: string;
   ownerSocial?: string;
+  media?: BoothMediaItem[];
+  highlights?: string[];
 }

@@ -2,11 +2,11 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  TOTAL_BOOTHS,
   VENUE_THEMES,
-  WORLD_HEIGHT,
   WORLD_WIDTH,
   getBoothRect,
+  getDynamicBoothCount,
+  getWorldHeight,
 } from '@/lib/constants';
 import {
   hitTestAvatar,
@@ -51,11 +51,30 @@ function isTypingElement(el: Element | null): boolean {
   return el.isContentEditable;
 }
 
+function clampCamera(
+  camX: number,
+  camY: number,
+  viewportW: number,
+  viewportH: number,
+  worldHeight: number
+): { x: number; y: number } {
+  const minX = viewportW >= WORLD_WIDTH ? -(viewportW - WORLD_WIDTH) / 2 : 0;
+  const maxX = viewportW >= WORLD_WIDTH ? -(viewportW - WORLD_WIDTH) / 2 : WORLD_WIDTH - viewportW;
+  const minY = viewportH >= worldHeight ? -(viewportH - worldHeight) / 2 : 0;
+  const maxY = viewportH >= worldHeight ? -(viewportH - worldHeight) / 2 : worldHeight - viewportH;
+
+  return {
+    x: Math.max(minX, Math.min(maxX, camX)),
+    y: Math.max(minY, Math.min(maxY, camY)),
+  };
+}
+
 function computeTargetCamera(
   targetX: number,
   targetY: number,
   viewportW: number,
-  viewportH: number
+  viewportH: number,
+  worldHeight: number
 ): { x: number; y: number } {
   const camX =
     viewportW >= WORLD_WIDTH
@@ -63,9 +82,9 @@ function computeTargetCamera(
       : Math.max(0, Math.min(WORLD_WIDTH - viewportW, targetX - viewportW / 2));
 
   const camY =
-    viewportH >= WORLD_HEIGHT
-      ? -(viewportH - WORLD_HEIGHT) / 2
-      : Math.max(0, Math.min(WORLD_HEIGHT - viewportH, targetY - viewportH / 2));
+    viewportH >= worldHeight
+      ? -(viewportH - worldHeight) / 2
+      : Math.max(0, Math.min(worldHeight - viewportH, targetY - viewportH / 2));
 
   return { x: camX, y: camY };
 }
@@ -146,6 +165,7 @@ export function VenueCanvas({
   const [cursorPointer, setCursorPointer] = useState(false);
   const [hoveredCard, setHoveredCard] = useState<HoveredCardState | null>(null);
   const [copiedField, setCopiedField] = useState<'email' | 'social' | null>(null);
+  const [isFreeCamera, setIsFreeCamera] = useState(false);
 
   const vt = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['neon-geek'];
 
@@ -229,15 +249,28 @@ export function VenueCanvas({
   const isPointerOverCardRef = useRef(false);
   const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoveredCardKeyRef = useRef<string | null>(null);
+  const freeCameraRef = useRef(false);
+  const spaceDownRef = useRef(false);
+  const panDragRef = useRef<{ lastX: number; lastY: number } | null>(null);
+
+  const setFreeCamera = (val: boolean) => {
+    if (freeCameraRef.current !== val) {
+      freeCameraRef.current = val;
+      setIsFreeCamera(val);
+    }
+  };
 
   // Walk toward focusSlot when triggered from Directory / My Booth
   useEffect(() => {
     if (focusSlot === null || focusSlot === undefined) return;
-    if (focusSlot < 0 || focusSlot >= TOTAL_BOOTHS) return;
+    if (focusSlot < 0) return;
+    const totalBooths = getDynamicBoothCount(propsRef.current.booths);
+    const worldHeight = getWorldHeight(Math.max(totalBooths, focusSlot + 1));
     const rect = getBoothRect(focusSlot);
+    setFreeCamera(false);
     walkTargetRef.current = {
       x: rect.centerX,
-      y: Math.min(WORLD_HEIGHT - 28, rect.standY + 8),
+      y: Math.min(worldHeight - 40, rect.standY + 8),
       createdAt: performance.now(),
     };
   }, [focusSlot]);
@@ -245,8 +278,9 @@ export function VenueCanvas({
   // Return cleanly toward booth's standX, standY when returnToSlot changes
   useEffect(() => {
     if (returnToSlot === null || returnToSlot === undefined) return;
-    if (returnToSlot < 0 || returnToSlot >= TOTAL_BOOTHS) return;
+    if (returnToSlot < 0) return;
     const rect = getBoothRect(returnToSlot);
+    setFreeCamera(false);
     walkTargetRef.current = {
       x: rect.standX,
       y: rect.standY,
@@ -263,7 +297,7 @@ export function VenueCanvas({
     };
   }, []);
 
-  // Keyboard listeners (WASD + Arrow keys)
+  // Keyboard listeners (WASD + Arrow keys + Space for drag-pan)
   useEffect(() => {
     const normalizeKey = (e: KeyboardEvent): string | null => {
       switch (e.code) {
@@ -286,6 +320,11 @@ export function VenueCanvas({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isTypingElement(document.activeElement)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        spaceDownRef.current = true;
+        return;
+      }
       const dir = normalizeKey(e);
       if (!dir) return;
       if (e.code.startsWith('Arrow')) {
@@ -293,9 +332,14 @@ export function VenueCanvas({
       }
       keysDownRef.current.add(dir);
       walkTargetRef.current = null;
+      setFreeCamera(false);
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        spaceDownRef.current = false;
+        return;
+      }
       const dir = normalizeKey(e);
       if (!dir) return;
       keysDownRef.current.delete(dir);
@@ -303,6 +347,8 @@ export function VenueCanvas({
 
     const handleBlur = () => {
       keysDownRef.current.clear();
+      spaceDownRef.current = false;
+      panDragRef.current = null;
     };
 
     window.addEventListener('keydown', handleKeyDown);
@@ -312,6 +358,44 @@ export function VenueCanvas({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
+    };
+  }, []);
+
+  // Non-passive wheel / trackpad listener for free scrolling across 100+ booths
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const mult = e.deltaMode === 1 ? 32 : 1;
+      const dx = e.deltaX * mult;
+      const dy = e.deltaY * mult;
+
+      const worldHeight = getWorldHeight(getDynamicBoothCount(propsRef.current.booths));
+      const { width: vw, height: vh } = viewportRef.current;
+
+      setFreeCamera(true);
+      const next = clampCamera(
+        cameraRef.current.x + dx,
+        cameraRef.current.y + dy,
+        vw,
+        vh,
+        worldHeight
+      );
+      cameraRef.current.x = next.x;
+      cameraRef.current.y = next.y;
+
+      if (hoveredCardKeyRef.current && !isPointerOverCardRef.current) {
+        hoveredCardKeyRef.current = null;
+        hoverStateRef.current.avatarKey = null;
+        setHoveredCard(null);
+      }
+    };
+
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      canvas.removeEventListener('wheel', handleWheel);
     };
   }, []);
 
@@ -332,11 +416,13 @@ export function VenueCanvas({
       canvas.height = Math.round(height * dpr);
 
       if (!cameraRef.current.initialized) {
+        const worldHeight = getWorldHeight(getDynamicBoothCount(propsRef.current.booths));
         const initCam = computeTargetCamera(
           localPosRef.current.x,
           localPosRef.current.y,
           width,
-          height
+          height,
+          worldHeight
         );
         cameraRef.current = { x: initCam.x, y: initCam.y, initialized: true };
       }
@@ -374,6 +460,7 @@ export function VenueCanvas({
       } = propsRef.current;
 
       // 1. Update local player movement (keyboard or click-to-walk target)
+      const worldHeight = getWorldHeight(getDynamicBoothCount(curBooths));
       const pos = localPosRef.current;
       const keys = keysDownRef.current;
       let vx = 0;
@@ -394,7 +481,7 @@ export function VenueCanvas({
         const dist = Math.hypot(dx, dy);
         if (dist <= Math.max(4, MOVE_SPEED * dt)) {
           pos.x = Math.max(22, Math.min(WORLD_WIDTH - 22, walkTargetRef.current.x));
-          pos.y = Math.max(28, Math.min(WORLD_HEIGHT - 24, walkTargetRef.current.y));
+          pos.y = Math.max(40, Math.min(worldHeight - 40, walkTargetRef.current.y));
           walkTargetRef.current = null;
         } else {
           vx = dx / dist;
@@ -404,19 +491,19 @@ export function VenueCanvas({
 
       const moving = vx !== 0 || vy !== 0;
       if (moving) {
-        const wasBlocked = isPositionBlocked(pos.x, pos.y);
+        const wasBlocked = isPositionBlocked(pos.x, pos.y, curBooths);
         const stepX = vx * MOVE_SPEED * dt;
         const stepY = vy * MOVE_SPEED * dt;
         const prevX = pos.x;
         const prevY = pos.y;
 
         const nextX = Math.max(22, Math.min(WORLD_WIDTH - 22, pos.x + stepX));
-        if (wasBlocked || !isPositionBlocked(nextX, pos.y)) {
+        if (wasBlocked || !isPositionBlocked(nextX, pos.y, curBooths)) {
           pos.x = nextX;
         }
 
-        const nextY = Math.max(28, Math.min(WORLD_HEIGHT - 24, pos.y + stepY));
-        if (wasBlocked || !isPositionBlocked(pos.x, nextY)) {
+        const nextY = Math.max(40, Math.min(worldHeight - 40, pos.y + stepY));
+        if (wasBlocked || !isPositionBlocked(pos.x, nextY, curBooths)) {
           pos.y = nextY;
         }
 
@@ -486,12 +573,24 @@ export function VenueCanvas({
         }
       }
 
-      // 3. Smooth camera follow & boundary clamping
+      // 3. Smooth camera follow & boundary clamping (or clamp free-scrolled camera)
       const { width: vw, height: vh, dpr } = viewportRef.current;
-      const targetCam = computeTargetCamera(pos.x, pos.y, vw, vh);
-      const camLerp = 1 - Math.exp(-9 * dt);
-      cameraRef.current.x += (targetCam.x - cameraRef.current.x) * camLerp;
-      cameraRef.current.y += (targetCam.y - cameraRef.current.y) * camLerp;
+      if (freeCameraRef.current) {
+        const clamped = clampCamera(
+          cameraRef.current.x,
+          cameraRef.current.y,
+          vw,
+          vh,
+          worldHeight
+        );
+        cameraRef.current.x = clamped.x;
+        cameraRef.current.y = clamped.y;
+      } else {
+        const targetCam = computeTargetCamera(pos.x, pos.y, vw, vh, worldHeight);
+        const camLerp = 1 - Math.exp(-9 * dt);
+        cameraRef.current.x += (targetCam.x - cameraRef.current.x) * camLerp;
+        cameraRef.current.y += (targetCam.y - cameraRef.current.y) * camLerp;
+      }
 
       // 4. Render world on crisp pixel canvas
       const canvas = canvasRef.current;
@@ -563,6 +662,24 @@ export function VenueCanvas({
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (panDragRef.current) {
+      const dx = e.clientX - panDragRef.current.lastX;
+      const dy = e.clientY - panDragRef.current.lastY;
+      panDragRef.current = { lastX: e.clientX, lastY: e.clientY };
+      const worldHeight = getWorldHeight(getDynamicBoothCount(propsRef.current.booths));
+      const { width: vw, height: vh } = viewportRef.current;
+      const next = clampCamera(
+        cameraRef.current.x - dx,
+        cameraRef.current.y - dy,
+        vw,
+        vh,
+        worldHeight
+      );
+      cameraRef.current.x = next.x;
+      cameraRef.current.y = next.y;
+      return;
+    }
+
     const world = clientToWorld(e.clientX, e.clientY);
 
     // 1. Check hover over booth owner avatars & remote online players for Contact Card
@@ -616,6 +733,7 @@ export function VenueCanvas({
   };
 
   const handleMouseLeave = () => {
+    panDragRef.current = null;
     hoverStateRef.current.slot = null;
     hoverStateRef.current.me = false;
     if (cursorPointer) setCursorPointer(false);
@@ -623,11 +741,25 @@ export function VenueCanvas({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (
+      (e.button === 1 || (e.button === 0 && spaceDownRef.current)) &&
+      e.pointerType === 'mouse'
+    ) {
+      e.preventDefault();
+      setFreeCamera(true);
+      panDragRef.current = { lastX: e.clientX, lastY: e.clientY };
+      return;
+    }
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     pointerDownRef.current = { x: e.clientX, y: e.clientY };
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (panDragRef.current) {
+      panDragRef.current = null;
+      return;
+    }
+
     const down = pointerDownRef.current;
     pointerDownRef.current = null;
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) {
@@ -648,10 +780,12 @@ export function VenueCanvas({
     }
 
     if (hit.type === 'booth') {
+      const worldHeight = getWorldHeight(getDynamicBoothCount(propsRef.current.booths));
       const rect = getBoothRect(hit.slotIndex);
+      setFreeCamera(false);
       walkTargetRef.current = {
         x: rect.centerX,
-        y: Math.min(WORLD_HEIGHT - 28, rect.standY + 8),
+        y: Math.min(worldHeight - 40, rect.standY + 8),
         createdAt: performance.now(),
       };
       propsRef.current.onSelectSlot(hit.slotIndex, hit.booth);
@@ -659,6 +793,7 @@ export function VenueCanvas({
     }
 
     // Ground tap/click: smoothly walk toward target
+    setFreeCamera(false);
     walkTargetRef.current = {
       x: hit.x,
       y: hit.y,
@@ -713,6 +848,21 @@ export function VenueCanvas({
           cursorPointer ? 'cursor-pointer' : 'cursor-crosshair'
         }`}
       />
+
+      {isFreeCamera && (
+        <button
+          type="button"
+          onClick={() => setFreeCamera(false)}
+          className={`absolute top-3 right-3 z-20 flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-mono text-xs font-bold shadow-lg backdrop-blur-md transition active:scale-95 ${
+            vt.isLight
+              ? 'border-amber-700/40 bg-amber-50/95 text-amber-900 hover:bg-amber-100'
+              : 'border-emerald-400/50 bg-slate-950/90 text-emerald-300 hover:bg-slate-900'
+          }`}
+        >
+          <span aria-hidden="true">🎯</span>
+          <span>{lang === 'zh' ? '回到我的小人' : 'Back to Avatar'}</span>
+        </button>
+      )}
 
       {hoveredCard && (
         <div
