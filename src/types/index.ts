@@ -29,6 +29,7 @@ export interface GuestProfile {
   name: string;
   email?: string;
   socialHandle?: string;
+  personalUrl?: string;
   avatar: AvatarConfig;
 }
 
@@ -40,11 +41,14 @@ export interface Booth {
   ownerName: string;
   ownerEmail?: string;
   ownerSocial?: string;
+  ownerWebsite?: string;
   ownerAvatar: AvatarConfig;
   projectName: string;
   tagline: string;
   tags: string[];
   demoUrl: string;
+  websiteUrl?: string;
+  githubUrl?: string;
   theme: BoothThemeId;
   likesCount: number;
   isDemo: boolean;
@@ -69,6 +73,7 @@ export interface OnlinePlayer {
   name: string;
   email?: string;
   socialHandle?: string;
+  personalUrl?: string;
   avatar: AvatarConfig;
   x: number;
   y: number;
@@ -95,10 +100,13 @@ export interface BoothInput {
   tagline: string;
   tags: string[];
   demoUrl: string;
+  websiteUrl?: string;
+  githubUrl?: string;
   theme: BoothThemeId;
   ownerName?: string;
   ownerEmail?: string;
   ownerSocial?: string;
+  ownerWebsite?: string;
   media?: BoothMediaItem[];
   highlights?: string[];
 }
