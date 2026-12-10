@@ -13,8 +13,8 @@ import {
   EVENT_CONFIG,
   LOBBY_SPAWN,
   SEED_DEMO_BOOTHS,
-  TOTAL_BOOTHS,
   getBoothRect,
+  getDynamicBoothCount,
 } from '@/lib/constants';
 import { DEFAULT_AVATAR, getOrCreateGuest, saveGuest } from '@/lib/guest';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
@@ -24,6 +24,7 @@ import type {
   Booth,
   BoothComment,
   BoothInput,
+  BoothMediaItem,
   BoothThemeId,
   EmojiBurst,
   GuestProfile,
@@ -83,7 +84,11 @@ export interface VenueContextValue {
   getBoothById: (id: string) => Promise<Booth | null>;
 }
 
-type DbOwnerAvatar = AvatarConfig & { socialHandle?: string };
+type DbOwnerAvatar = AvatarConfig & {
+  socialHandle?: string;
+  highlights?: string[];
+  media?: BoothMediaItem[];
+};
 
 interface DbBoothRow {
   id: string;
@@ -177,22 +182,99 @@ function getScatterSpawn(guestId: string): PlayerPosition {
   };
 }
 
-function packDbAvatar(avatar: AvatarConfig, socialHandle?: string): DbOwnerAvatar {
-  const cleanAvatar: AvatarConfig = {
+const MAX_DB_MEDIA_JSON_BYTES = 120_000;
+const MAX_DB_SINGLE_DATA_URL_LEN = 80_000;
+
+function sanitizeHighlights(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned = raw
+    .filter((item): item is string => typeof item === 'string')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function sanitizeMediaItems(raw: unknown): BoothMediaItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned: BoothMediaItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<BoothMediaItem>;
+    const url = typeof rec.url === 'string' ? rec.url.trim() : '';
+    const type = rec.type === 'video' ? 'video' : rec.type === 'image' ? 'image' : null;
+    if (!url || !type) continue;
+    const caption =
+      typeof rec.caption === 'string' && rec.caption.trim()
+        ? rec.caption.trim()
+        : undefined;
+    cleaned.push({
+      id: typeof rec.id === 'string' && rec.id.trim() ? rec.id : makeId('media'),
+      type,
+      url,
+      caption,
+    });
+    if (cleaned.length >= 6) break;
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function packMediaForCompactStorage(
+  media: BoothMediaItem[] | undefined,
+  maxSingleDataUrlLen: number,
+  maxTotalJsonBytes: number
+): BoothMediaItem[] | undefined {
+  if (!media || media.length === 0) return undefined;
+  const filtered = media.filter(
+    (m) => !m.url.startsWith('data:') || m.url.length <= maxSingleDataUrlLen
+  );
+  if (filtered.length === 0) return undefined;
+  const kept: BoothMediaItem[] = [];
+  for (const item of filtered) {
+    const candidate = [...kept, item];
+    if (JSON.stringify(candidate).length <= maxTotalJsonBytes) {
+      kept.push(item);
+    }
+  }
+  return kept.length > 0 ? kept : undefined;
+}
+
+function packDbAvatar(
+  avatar: AvatarConfig,
+  socialHandle?: string,
+  highlights?: string[],
+  media?: BoothMediaItem[]
+): DbOwnerAvatar {
+  const packed: DbOwnerAvatar = {
     skinColor: avatar.skinColor,
     hairColor: avatar.hairColor,
     hoodieColor: avatar.hoodieColor,
     accessory: avatar.accessory,
   };
   const trimmedSocial = socialHandle?.trim();
-  return trimmedSocial
-    ? { ...cleanAvatar, socialHandle: trimmedSocial }
-    : cleanAvatar;
+  if (trimmedSocial) {
+    packed.socialHandle = trimmedSocial;
+  }
+  const cleanHighlights = sanitizeHighlights(highlights);
+  if (cleanHighlights) {
+    packed.highlights = cleanHighlights;
+  }
+  const compactMedia = packMediaForCompactStorage(
+    media,
+    MAX_DB_SINGLE_DATA_URL_LEN,
+    MAX_DB_MEDIA_JSON_BYTES
+  );
+  if (compactMedia) {
+    packed.media = compactMedia;
+  }
+  return packed;
 }
 
 function unpackDbAvatar(raw: DbOwnerAvatar | null | undefined): {
   avatar: AvatarConfig;
   socialHandle?: string;
+  highlights?: string[];
+  media?: BoothMediaItem[];
 } {
   if (!raw) {
     return { avatar: DEFAULT_AVATAR };
@@ -207,12 +289,19 @@ function unpackDbAvatar(raw: DbOwnerAvatar | null | undefined): {
     typeof raw.socialHandle === 'string' && raw.socialHandle.trim()
       ? raw.socialHandle.trim()
       : undefined;
-  return { avatar, socialHandle };
+  return {
+    avatar,
+    socialHandle,
+    highlights: sanitizeHighlights(raw.highlights),
+    media: sanitizeMediaItems(raw.media),
+  };
 }
 
 function mapDbBooth(row: DbBoothRow): Booth {
   const seedFallback = SEED_DEMO_BOOTHS.find((s) => s.id === row.id);
-  const { avatar, socialHandle } = unpackDbAvatar(row.owner_avatar);
+  const { avatar, socialHandle, highlights, media } = unpackDbAvatar(
+    row.owner_avatar
+  );
   return {
     id: row.id,
     eventId: row.event_id,
@@ -229,6 +318,8 @@ function mapDbBooth(row: DbBoothRow): Booth {
     theme: row.theme ?? 'hacker-green',
     likesCount: typeof row.likes_count === 'number' ? row.likes_count : 0,
     isDemo: Boolean(row.is_demo),
+    highlights: highlights ?? seedFallback?.highlights,
+    media: media ?? seedFallback?.media,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -242,7 +333,12 @@ function toDbBooth(booth: Booth): DbBoothRow {
     owner_guest_id: booth.ownerGuestId,
     owner_name: booth.ownerName,
     owner_email: booth.ownerEmail ?? null,
-    owner_avatar: packDbAvatar(booth.ownerAvatar, booth.ownerSocial),
+    owner_avatar: packDbAvatar(
+      booth.ownerAvatar,
+      booth.ownerSocial,
+      booth.highlights,
+      booth.media
+    ),
     project_name: booth.projectName,
     tagline: booth.tagline,
     tags: booth.tags,
@@ -284,7 +380,19 @@ function writeStoredBooths(booths: Booth[]): void {
   try {
     window.localStorage.setItem(BOOTHS_STORAGE_KEY, JSON.stringify(booths));
   } catch {
-    // Ignore storage quota errors.
+    // On QuotaExceededError (e.g. large uploaded video data URLs), retry storing compact media only.
+    try {
+      const compactBooths = booths.map((b) => ({
+        ...b,
+        media: packMediaForCompactStorage(b.media, 120_000, 300_000),
+      }));
+      window.localStorage.setItem(
+        BOOTHS_STORAGE_KEY,
+        JSON.stringify(compactBooths)
+      );
+    } catch {
+      // Ignore storage quota errors cleanly.
+    }
   }
 }
 
@@ -340,8 +448,8 @@ function mergeBoothLists(...sources: Booth[][]): Booth[] {
     for (const booth of list) {
       if (
         typeof booth?.slotIndex !== 'number' ||
-        booth.slotIndex < 0 ||
-        booth.slotIndex >= TOTAL_BOOTHS
+        !Number.isInteger(booth.slotIndex) ||
+        booth.slotIndex < 0
       ) {
         continue;
       }
@@ -364,10 +472,30 @@ function mergeBoothLists(...sources: Booth[][]): Booth[] {
             : booth.likesCount;
         const primary = incomingTs >= existingTs ? booth : existing;
         const secondary = incomingTs >= existingTs ? existing : booth;
+        const mergedMedia = primary.isDemo
+          ? primary.media && primary.media.length > 0
+            ? primary.media
+            : secondary.media
+          : existingTs === incomingTs
+            ? (primary.media?.length ?? 0) >= (secondary.media?.length ?? 0)
+              ? primary.media
+              : secondary.media
+            : primary.media !== undefined
+              ? primary.media
+              : secondary.media;
+        const mergedHighlights = primary.isDemo
+          ? primary.highlights && primary.highlights.length > 0
+            ? primary.highlights
+            : secondary.highlights
+          : primary.highlights !== undefined
+            ? primary.highlights
+            : secondary.highlights;
         bySlot.set(booth.slotIndex, {
           ...primary,
           ownerEmail: primary.ownerEmail ?? secondary.ownerEmail,
           ownerSocial: primary.ownerSocial ?? secondary.ownerSocial,
+          media: mergedMedia,
+          highlights: mergedHighlights,
           likesCount: mergedLikes,
         });
       }
@@ -861,7 +989,12 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
                     .update({
                       owner_name: b.ownerName,
                       owner_email: b.ownerEmail ?? null,
-                      owner_avatar: packDbAvatar(b.ownerAvatar, b.ownerSocial),
+                      owner_avatar: packDbAvatar(
+                        b.ownerAvatar,
+                        b.ownerSocial,
+                        b.highlights,
+                        b.media
+                      ),
                       updated_at: b.updatedAt,
                     })
                     .eq('id', b.id);
@@ -1020,10 +1153,15 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
 
   const getFirstEmptySlot = useCallback((): number | null => {
     const occupied = new Set(booths.map((b) => b.slotIndex));
-    for (let i = 0; i < TOTAL_BOOTHS; i += 1) {
+    const limit = getDynamicBoothCount(booths);
+    for (let i = 0; i < limit; i += 1) {
       if (!occupied.has(i)) return i;
     }
-    return null;
+    let next = limit;
+    while (occupied.has(next)) {
+      next += 1;
+    }
+    return next;
   }, [booths]);
 
   const claimOrUpdateBooth = useCallback(
@@ -1035,8 +1173,8 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
 
       if (
         typeof input.slotIndex !== 'number' ||
-        input.slotIndex < 0 ||
-        input.slotIndex >= TOTAL_BOOTHS
+        !Number.isInteger(input.slotIndex) ||
+        input.slotIndex < 0
       ) {
         return { error: 'Invalid booth slot selected' };
       }
@@ -1091,6 +1229,9 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         occupant && !occupant.isDemo && occupant.ownerGuestId === currentGuest.id
       );
 
+      const cleanedMedia = sanitizeMediaItems(input.media) ?? [];
+      const cleanedHighlights = sanitizeHighlights(input.highlights) ?? [];
+
       const booth: Booth = {
         id: isUpdatingExisting && occupant
           ? occupant.id
@@ -1109,6 +1250,8 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         theme: input.theme || 'hacker-green',
         likesCount: isUpdatingExisting && occupant ? occupant.likesCount : 0,
         isDemo: false,
+        media: cleanedMedia,
+        highlights: cleanedHighlights,
         createdAt: isUpdatingExisting && occupant ? occupant.createdAt : nowIso,
         updatedAt: nowIso,
       };
@@ -1144,7 +1287,12 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
             }
             // Fall through to localStorage + BroadcastChannel if table/schema or network is unavailable.
           } else if (data) {
-            return finishBoothSave(mapDbBooth(data as DbBoothRow));
+            const remoteSaved = mapDbBooth(data as DbBoothRow);
+            return finishBoothSave({
+              ...remoteSaved,
+              media: cleanedMedia,
+              highlights: cleanedHighlights,
+            });
           }
         } catch {
           // Fall through to localStorage + BroadcastChannel on network/client failure.
@@ -1290,15 +1438,31 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
 
           if (!error && data) {
             const remoteBooth = mapDbBooth(data as DbBoothRow);
+            const localMatch =
+              boothsRef.current.find((b) => b.id === id) ??
+              readStoredBooths().find((b) => b.id === id);
+            const enriched: Booth =
+              localMatch && localMatch.updatedAt === remoteBooth.updatedAt
+                ? {
+                    ...remoteBooth,
+                    media:
+                      (remoteBooth.media?.length ?? 0) >=
+                      (localMatch.media?.length ?? 0)
+                        ? remoteBooth.media
+                        : localMatch.media,
+                    highlights:
+                      remoteBooth.highlights ?? localMatch.highlights,
+                  }
+                : remoteBooth;
             if (hydratedRef.current) {
               setBooths((prev) => {
-                const next = mergeBoothLists(prev, [remoteBooth]);
+                const next = mergeBoothLists(prev, [enriched]);
                 boothsRef.current = next;
                 writeStoredBooths(next);
                 return next;
               });
             }
-            return remoteBooth;
+            return enriched;
           }
         } catch {
           // Fall back to local caches.
