@@ -149,53 +149,5 @@ insert into booths (
   'hacker-green',
   24,
   false
-),
-(
-  'demo-supapulse',
-  'supabase-builder-day-sg',
-  1,
-  'demo-host-2',
-  'SupaBot#01',
-  'builders@supabase.io',
-  '{"skinColor":"#ffdbac","hairColor":"#f97316","hoodieColor":"#0ea5e9","accessory":"headphones"}'::jsonb,
-  'SupaPulse Realtime',
-  'Sub-50ms Postgres change-data-capture telemetry for distributed edge apps.',
-  array['Supabase', 'Realtime', 'Postgres'],
-  'https://supabase.com/realtime',
-  'cyber-orange',
-  14,
-  true
-),
-(
-  'demo-codex-pilot',
-  'supabase-builder-day-sg',
-  2,
-  'demo-host-3',
-  'CodexRunner',
-  'codex-sg@openai.com',
-  '{"skinColor":"#c68642","hairColor":"#0f172a","hoodieColor":"#a855f7","accessory":"cap"}'::jsonb,
-  'Codex Pair Pilot',
-  'Autonomous spec-to-PR coding agent tuned for 90-minute hackathon sprints.',
-  array['Codex', 'Agents', 'DevTools'],
-  'https://openai.com/codex',
-  'fintech-purple',
-  11,
-  true
-),
-(
-  'demo-stripe-split',
-  'supabase-builder-day-sg',
-  3,
-  'demo-host-4',
-  'PayCraft#88',
-  'devrel-sg@stripe.com',
-  '{"skinColor":"#8d5524","hairColor":"#facc15","hoodieColor":"#ec4899","accessory":"crown"}'::jsonb,
-  'Stripe Tap Split',
-  'One-tap prize & API credit splitting for hackathon teams across ASEAN.',
-  array['Stripe', 'Fintech', 'Payments'],
-  'https://stripe.com',
-  'neon-pink',
-  9,
-  true
 )
 on conflict (id) do nothing;

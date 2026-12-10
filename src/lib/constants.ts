@@ -1,3 +1,4 @@
+import { SINGAPORE_BOOTHS } from '@/lib/singaporeProjects';
 import type {
   AvatarAccessory,
   Booth,
@@ -284,22 +285,6 @@ export const QUICK_EMOJIS: QuickEmoji[] = ['🔥', '🚀', '🤯', '💚', '👏
 
 const NOW_ISO = '2026-12-10T11:00:00.000Z';
 
-function makeDemoPosterSvg(
-  title: string,
-  subtitle: string,
-  accent: string,
-  bg: string,
-  badge: string
-): string {
-  const esc = (s: string) =>
-    s
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg}"/><stop offset="100%" stop-color="#05080f"/></linearGradient></defs><rect width="960" height="540" fill="url(#g)"/><rect x="32" y="32" width="896" height="476" rx="22" fill="none" stroke="${accent}" stroke-opacity="0.45" stroke-width="3"/><rect x="64" y="68" width="176" height="34" rx="17" fill="${accent}" fill-opacity="0.18" stroke="${accent}"/><text x="152" y="90" text-anchor="middle" font-family="monospace" font-size="16" font-weight="bold" fill="${accent}">${esc(badge)}</text><text x="64" y="196" font-family="system-ui, sans-serif" font-size="48" font-weight="800" fill="#f8fafc">${esc(title)}</text><text x="64" y="256" font-family="system-ui, sans-serif" font-size="24" fill="#cbd5e1">${esc(subtitle)}</text><rect x="64" y="320" width="260" height="130" rx="14" fill="#0f172a" stroke="${accent}" stroke-opacity="0.5"/><rect x="350" y="320" width="260" height="130" rx="14" fill="#0f172a" stroke="${accent}" stroke-opacity="0.35"/><rect x="636" y="320" width="260" height="130" rx="14" fill="#0f172a" stroke="${accent}" stroke-opacity="0.35"/><circle cx="106" cy="366" r="18" fill="${accent}"/><rect x="138" y="354" width="150" height="12" rx="6" fill="#e2e8f0" fill-opacity="0.8"/><rect x="138" y="376" width="110" height="10" rx="5" fill="#94a3b8" fill-opacity="0.6"/><rect x="90" y="408" width="206" height="18" rx="6" fill="${accent}" fill-opacity="0.22"/><circle cx="392" cy="366" r="18" fill="#38bdf8"/><rect x="424" y="354" width="150" height="12" rx="6" fill="#e2e8f0" fill-opacity="0.8"/><rect x="424" y="376" width="110" height="10" rx="5" fill="#94a3b8" fill-opacity="0.6"/><rect x="376" y="408" width="206" height="18" rx="6" fill="#38bdf8" fill-opacity="0.22"/><circle cx="678" cy="366" r="18" fill="#facc15"/><rect x="710" y="354" width="150" height="12" rx="6" fill="#e2e8f0" fill-opacity="0.8"/><rect x="710" y="376" width="110" height="10" rx="5" fill="#94a3b8" fill-opacity="0.6"/><rect x="662" y="408" width="206" height="18" rx="6" fill="#facc15" fill-opacity="0.22"/></svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-}
-
 export const SEED_DEMO_BOOTHS: Booth[] = [
   {
     id: 'quqi-hackervally',
@@ -354,148 +339,5 @@ export const SEED_DEMO_BOOTHS: Booth[] = [
     createdAt: NOW_ISO,
     updatedAt: NOW_ISO,
   },
-  {
-    id: 'demo-supapulse',
-    eventId: EVENT_CONFIG.id,
-    slotIndex: 1,
-    ownerGuestId: 'demo-host-2',
-    ownerName: 'SupaBot#01',
-    ownerEmail: 'builders@supabase.io',
-    ownerSocial: '@supabase',
-    ownerAvatar: {
-      skinColor: '#ffdbac',
-      hairColor: '#f97316',
-      hoodieColor: '#0ea5e9',
-      accessory: 'headphones',
-    },
-    projectName: 'SupaPulse Realtime',
-    tagline:
-      'Sub-50ms Postgres change-data-capture telemetry for distributed edge apps.',
-    tags: ['Supabase', 'Realtime', 'Postgres'],
-    demoUrl: 'https://supabase.com/realtime',
-    theme: 'cyber-orange',
-    likesCount: 14,
-    isDemo: true,
-    highlights: [
-      'Sub-50ms global WebSocket fanout from Postgres WAL',
-      'Presence & ephemeral broadcast channels with zero setup',
-      'Live latency heatmap across Singapore & ASEAN regions',
-    ],
-    media: [
-      {
-        id: 'sp-m1',
-        type: 'image',
-        url: makeDemoPosterSvg(
-          'SupaPulse Telemetry',
-          'Real-time Postgres CDC stream & edge presence inspector',
-          '#f97316',
-          '#241206',
-          'REALTIME CDC'
-        ),
-        caption: 'Live Channel & Latency Stream',
-      },
-      {
-        id: 'sp-m2',
-        type: 'image',
-        url: makeDemoPosterSvg(
-          'Zero-Config RLS Guard',
-          'Inspect row-level security policies & active WebSocket peers',
-          '#facc15',
-          '#1c1306',
-          'EDGE MONITOR'
-        ),
-        caption: 'Security & Peer Health Overview',
-      },
-    ],
-    createdAt: NOW_ISO,
-    updatedAt: NOW_ISO,
-  },
-  {
-    id: 'demo-codex-pilot',
-    eventId: EVENT_CONFIG.id,
-    slotIndex: 2,
-    ownerGuestId: 'demo-host-3',
-    ownerName: 'CodexRunner',
-    ownerEmail: 'codex-sg@openai.com',
-    ownerSocial: '@OpenAIDevs',
-    ownerAvatar: {
-      skinColor: '#c68642',
-      hairColor: '#0f172a',
-      hoodieColor: '#a855f7',
-      accessory: 'cap',
-    },
-    projectName: 'Codex Pair Pilot',
-    tagline:
-      'Autonomous spec-to-PR coding agent tuned for 90-minute hackathon sprints.',
-    tags: ['Codex', 'Agents', 'DevTools'],
-    demoUrl: 'https://openai.com/codex',
-    theme: 'fintech-purple',
-    likesCount: 11,
-    isDemo: true,
-    highlights: [
-      'Parallel sub-agent execution with strict file ownership',
-      'Automated TypeScript & build guardrails before every push',
-      'Interactive PR diff & spec traceability in seconds',
-    ],
-    media: [
-      {
-        id: 'cp-m1',
-        type: 'image',
-        url: makeDemoPosterSvg(
-          'Codex Pair Pilot',
-          'Spec-to-PR multi-agent sprint runner for builders',
-          '#a855f7',
-          '#190d29',
-          'AI AGENT'
-        ),
-        caption: 'Multi-Agent Sprint Orchestrator',
-      },
-    ],
-    createdAt: NOW_ISO,
-    updatedAt: NOW_ISO,
-  },
-  {
-    id: 'demo-stripe-split',
-    eventId: EVENT_CONFIG.id,
-    slotIndex: 3,
-    ownerGuestId: 'demo-host-4',
-    ownerName: 'PayCraft#88',
-    ownerEmail: 'devrel-sg@stripe.com',
-    ownerSocial: '@StripeDev',
-    ownerAvatar: {
-      skinColor: '#8d5524',
-      hairColor: '#facc15',
-      hoodieColor: '#ec4899',
-      accessory: 'crown',
-    },
-    projectName: 'Stripe Tap Split',
-    tagline:
-      'One-tap prize & API credit splitting for hackathon teams across ASEAN.',
-    tags: ['Stripe', 'Fintech', 'Payments'],
-    demoUrl: 'https://stripe.com',
-    theme: 'neon-pink',
-    likesCount: 9,
-    isDemo: true,
-    highlights: [
-      'Instant multi-recipient payout splits via Stripe Connect',
-      'PayNow & card checkout ready in under 3 minutes',
-      'Automatic receipt & team ledger export',
-    ],
-    media: [
-      {
-        id: 'ss-m1',
-        type: 'image',
-        url: makeDemoPosterSvg(
-          'Stripe Tap Split',
-          'Instant team prize & API bill splitting in SGD & USD',
-          '#ec4899',
-          '#260b1b',
-          'FINTECH'
-        ),
-        caption: 'One-Tap Team Payout Split Flow',
-      },
-    ],
-    createdAt: NOW_ISO,
-    updatedAt: NOW_ISO,
-  },
+  ...SINGAPORE_BOOTHS,
 ];
