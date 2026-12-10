@@ -86,6 +86,9 @@ export interface VenueContextValue {
 
 type DbOwnerAvatar = AvatarConfig & {
   socialHandle?: string;
+  ownerWebsite?: string;
+  websiteUrl?: string;
+  githubUrl?: string;
   highlights?: string[];
   media?: BoothMediaItem[];
 };
@@ -239,11 +242,18 @@ function packMediaForCompactStorage(
   return kept.length > 0 ? kept : undefined;
 }
 
+interface DbAvatarMetadata {
+  socialHandle?: string;
+  ownerWebsite?: string;
+  websiteUrl?: string;
+  githubUrl?: string;
+  highlights?: string[];
+  media?: BoothMediaItem[];
+}
+
 function packDbAvatar(
   avatar: AvatarConfig,
-  socialHandle?: string,
-  highlights?: string[],
-  media?: BoothMediaItem[]
+  meta: DbAvatarMetadata
 ): DbOwnerAvatar {
   const packed: DbOwnerAvatar = {
     skinColor: avatar.skinColor,
@@ -251,16 +261,28 @@ function packDbAvatar(
     hoodieColor: avatar.hoodieColor,
     accessory: avatar.accessory,
   };
-  const trimmedSocial = socialHandle?.trim();
+  const trimmedSocial = meta.socialHandle?.trim();
   if (trimmedSocial) {
     packed.socialHandle = trimmedSocial;
   }
-  const cleanHighlights = sanitizeHighlights(highlights);
+  const trimmedOwnerWebsite = meta.ownerWebsite?.trim();
+  if (trimmedOwnerWebsite) {
+    packed.ownerWebsite = trimmedOwnerWebsite;
+  }
+  const trimmedWebsiteUrl = meta.websiteUrl?.trim();
+  if (trimmedWebsiteUrl) {
+    packed.websiteUrl = trimmedWebsiteUrl;
+  }
+  const trimmedGithubUrl = meta.githubUrl?.trim();
+  if (trimmedGithubUrl) {
+    packed.githubUrl = trimmedGithubUrl;
+  }
+  const cleanHighlights = sanitizeHighlights(meta.highlights);
   if (cleanHighlights) {
     packed.highlights = cleanHighlights;
   }
   const compactMedia = packMediaForCompactStorage(
-    media,
+    meta.media,
     MAX_DB_SINGLE_DATA_URL_LEN,
     MAX_DB_MEDIA_JSON_BYTES
   );
@@ -273,6 +295,9 @@ function packDbAvatar(
 function unpackDbAvatar(raw: DbOwnerAvatar | null | undefined): {
   avatar: AvatarConfig;
   socialHandle?: string;
+  ownerWebsite?: string;
+  websiteUrl?: string;
+  githubUrl?: string;
   highlights?: string[];
   media?: BoothMediaItem[];
 } {
@@ -285,13 +310,14 @@ function unpackDbAvatar(raw: DbOwnerAvatar | null | undefined): {
     hoodieColor: raw.hoodieColor ?? DEFAULT_AVATAR.hoodieColor,
     accessory: raw.accessory ?? DEFAULT_AVATAR.accessory,
   };
-  const socialHandle =
-    typeof raw.socialHandle === 'string' && raw.socialHandle.trim()
-      ? raw.socialHandle.trim()
-      : undefined;
+  const cleanStr = (val: unknown) =>
+    typeof val === 'string' && val.trim() ? val.trim() : undefined;
   return {
     avatar,
-    socialHandle,
+    socialHandle: cleanStr(raw.socialHandle),
+    ownerWebsite: cleanStr(raw.ownerWebsite),
+    websiteUrl: cleanStr(raw.websiteUrl),
+    githubUrl: cleanStr(raw.githubUrl),
     highlights: sanitizeHighlights(raw.highlights),
     media: sanitizeMediaItems(raw.media),
   };
@@ -299,27 +325,44 @@ function unpackDbAvatar(raw: DbOwnerAvatar | null | undefined): {
 
 function mapDbBooth(row: DbBoothRow): Booth {
   const seedFallback = SEED_DEMO_BOOTHS.find((s) => s.id === row.id);
-  const { avatar, socialHandle, highlights, media } = unpackDbAvatar(
-    row.owner_avatar
+  const unpacked = unpackDbAvatar(row.owner_avatar);
+  const useSeedContent = Boolean(
+    seedFallback &&
+      (Date.parse(row.updated_at) || 0) <=
+        (Date.parse(seedFallback.updatedAt) || 0)
   );
   return {
     id: row.id,
     eventId: row.event_id,
     slotIndex: row.slot_index,
     ownerGuestId: row.owner_guest_id,
-    ownerName: row.owner_name,
+    ownerName: useSeedContent && seedFallback ? seedFallback.ownerName : row.owner_name,
     ownerEmail: row.owner_email ?? seedFallback?.ownerEmail ?? undefined,
-    ownerSocial: socialHandle ?? seedFallback?.ownerSocial ?? undefined,
-    ownerAvatar: avatar,
-    projectName: row.project_name,
-    tagline: row.tagline ?? '',
-    tags: Array.isArray(row.tags) ? row.tags : [],
-    demoUrl: row.demo_url ?? '',
-    theme: row.theme ?? 'hacker-green',
+    ownerSocial: unpacked.socialHandle ?? seedFallback?.ownerSocial ?? undefined,
+    ownerWebsite: unpacked.ownerWebsite ?? seedFallback?.ownerWebsite ?? undefined,
+    ownerAvatar: unpacked.avatar,
+    projectName: useSeedContent && seedFallback ? seedFallback.projectName : row.project_name,
+    tagline:
+      useSeedContent && seedFallback
+        ? seedFallback.tagline
+        : row.tagline ?? seedFallback?.tagline ?? '',
+    tags:
+      useSeedContent && seedFallback
+        ? seedFallback.tags
+        : Array.isArray(row.tags)
+          ? row.tags
+          : seedFallback?.tags ?? [],
+    demoUrl:
+      useSeedContent && seedFallback
+        ? seedFallback.demoUrl
+        : row.demo_url ?? seedFallback?.demoUrl ?? '',
+    websiteUrl: unpacked.websiteUrl ?? seedFallback?.websiteUrl ?? undefined,
+    githubUrl: unpacked.githubUrl ?? seedFallback?.githubUrl ?? undefined,
+    theme: row.theme ?? seedFallback?.theme ?? 'hacker-green',
     likesCount: typeof row.likes_count === 'number' ? row.likes_count : 0,
     isDemo: Boolean(row.is_demo),
-    highlights: highlights ?? seedFallback?.highlights,
-    media: media ?? seedFallback?.media,
+    highlights: unpacked.highlights ?? seedFallback?.highlights,
+    media: unpacked.media ?? seedFallback?.media,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -333,12 +376,14 @@ function toDbBooth(booth: Booth): DbBoothRow {
     owner_guest_id: booth.ownerGuestId,
     owner_name: booth.ownerName,
     owner_email: booth.ownerEmail ?? null,
-    owner_avatar: packDbAvatar(
-      booth.ownerAvatar,
-      booth.ownerSocial,
-      booth.highlights,
-      booth.media
-    ),
+    owner_avatar: packDbAvatar(booth.ownerAvatar, {
+      socialHandle: booth.ownerSocial,
+      ownerWebsite: booth.ownerWebsite,
+      websiteUrl: booth.websiteUrl,
+      githubUrl: booth.githubUrl,
+      highlights: booth.highlights,
+      media: booth.media,
+    }),
     project_name: booth.projectName,
     tagline: booth.tagline,
     tags: booth.tags,
@@ -363,13 +408,17 @@ function mapDbComment(row: DbCommentRow): BoothComment {
   };
 }
 
+const RETIRED_BOOTH_IDS = new Set<string>(['demo-hackervally']);
+
 function readStoredBooths(): Booth[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(BOOTHS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as Booth[]) : [];
+    return Array.isArray(parsed)
+      ? (parsed as Booth[]).filter((b) => b && !RETIRED_BOOTH_IDS.has(b.id))
+      : [];
   } catch {
     return [];
   }
@@ -444,23 +493,49 @@ function writeStoredComments(map: Record<string, BoothComment[]>): void {
 
 function mergeBoothLists(...sources: Booth[][]): Booth[] {
   const bySlot = new Map<number, Booth>();
+  const slotById = new Map<string, number>();
+
+  const setBoothAtSlot = (slot: number, booth: Booth) => {
+    const prevSlot = slotById.get(booth.id);
+    if (prevSlot !== undefined && prevSlot !== slot) {
+      bySlot.delete(prevSlot);
+    }
+    bySlot.set(slot, booth);
+    slotById.set(booth.id, slot);
+  };
+
   for (const list of sources) {
     for (const booth of list) {
       if (
-        typeof booth?.slotIndex !== 'number' ||
+        !booth ||
+        RETIRED_BOOTH_IDS.has(booth.id) ||
+        typeof booth.slotIndex !== 'number' ||
         !Number.isInteger(booth.slotIndex) ||
         booth.slotIndex < 0
       ) {
         continue;
       }
+
+      // If this booth ID already exists at another slot (e.g. a seed booth moved slots),
+      // keep the newer one (or the first/seed one on equal timestamps).
+      const prevSlotForId = slotById.get(booth.id);
+      if (prevSlotForId !== undefined && prevSlotForId !== booth.slotIndex) {
+        const prevSameId = bySlot.get(prevSlotForId);
+        const prevTs = Date.parse(prevSameId?.updatedAt || '') || 0;
+        const incomingTs = Date.parse(booth.updatedAt || '') || 0;
+        if (incomingTs <= prevTs) {
+          continue;
+        }
+      }
+
       const existing = bySlot.get(booth.slotIndex);
       if (!existing) {
-        bySlot.set(booth.slotIndex, booth);
+        setBoothAtSlot(booth.slotIndex, booth);
         continue;
       }
       // Prefer real booths over seed demo booths in the same slot; otherwise pick newer/higher likes.
       if (existing.isDemo && !booth.isDemo) {
-        bySlot.set(booth.slotIndex, booth);
+        setBoothAtSlot(booth.slotIndex, booth);
       } else if (!existing.isDemo && booth.isDemo) {
         continue;
       } else {
@@ -470,8 +545,8 @@ function mergeBoothLists(...sources: Booth[][]): Booth[] {
           existing.id === booth.id
             ? Math.max(existing.likesCount, booth.likesCount)
             : booth.likesCount;
-        const primary = incomingTs >= existingTs ? booth : existing;
-        const secondary = incomingTs >= existingTs ? existing : booth;
+        const primary = incomingTs > existingTs ? booth : existing;
+        const secondary = incomingTs > existingTs ? existing : booth;
         const mergedMedia = primary.isDemo
           ? primary.media && primary.media.length > 0
             ? primary.media
@@ -490,10 +565,13 @@ function mergeBoothLists(...sources: Booth[][]): Booth[] {
           : primary.highlights !== undefined
             ? primary.highlights
             : secondary.highlights;
-        bySlot.set(booth.slotIndex, {
+        setBoothAtSlot(booth.slotIndex, {
           ...primary,
           ownerEmail: primary.ownerEmail ?? secondary.ownerEmail,
           ownerSocial: primary.ownerSocial ?? secondary.ownerSocial,
+          ownerWebsite: primary.ownerWebsite ?? secondary.ownerWebsite,
+          websiteUrl: primary.websiteUrl ?? secondary.websiteUrl,
+          githubUrl: primary.githubUrl ?? secondary.githubUrl,
           media: mergedMedia,
           highlights: mergedHighlights,
           likesCount: mergedLikes,
@@ -568,6 +646,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         name: g.name,
         email: g.email,
         socialHandle: g.socialHandle,
+        personalUrl: g.personalUrl,
         avatar: g.avatar,
         x: pos.x,
         y: pos.y,
@@ -851,7 +930,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
           },
           (payload) => {
             const row = payload.new as DbBoothRow | undefined;
-            if (!row?.id) return;
+            if (!row?.id || RETIRED_BOOTH_IDS.has(row.id)) return;
             const incoming = mapDbBooth(row);
             setBooths((prev) => {
               const next = mergeBoothLists(prev, [incoming]);
@@ -946,6 +1025,10 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
           partial.socialHandle !== undefined
             ? partial.socialHandle.trim() || undefined
             : current.socialHandle,
+        personalUrl:
+          partial.personalUrl !== undefined
+            ? partial.personalUrl.trim() || undefined
+            : current.personalUrl,
         avatar: partial.avatar ? { ...partial.avatar } : current.avatar,
       };
       guestRef.current = next;
@@ -965,6 +1048,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
                 ownerName: next.name,
                 ownerEmail: next.email,
                 ownerSocial: next.socialHandle,
+                ownerWebsite: next.personalUrl,
                 ownerAvatar: next.avatar,
                 updatedAt: nowIso,
               }
@@ -989,12 +1073,14 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
                     .update({
                       owner_name: b.ownerName,
                       owner_email: b.ownerEmail ?? null,
-                      owner_avatar: packDbAvatar(
-                        b.ownerAvatar,
-                        b.ownerSocial,
-                        b.highlights,
-                        b.media
-                      ),
+                      owner_avatar: packDbAvatar(b.ownerAvatar, {
+                        socialHandle: b.ownerSocial,
+                        ownerWebsite: b.ownerWebsite,
+                        websiteUrl: b.websiteUrl,
+                        githubUrl: b.githubUrl,
+                        highlights: b.highlights,
+                        media: b.media,
+                      }),
                       updated_at: b.updatedAt,
                     })
                     .eq('id', b.id);
@@ -1184,7 +1270,47 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         return { error: sanitized.error || 'Please enter a valid demo URL' };
       }
 
+      const sanitizeOptional = (
+        raw: string | undefined,
+        fallbackError: string
+      ): { valid: boolean; url?: string; error?: string } => {
+        const trimmed = (raw ?? '').trim();
+        if (!trimmed) return { valid: true, url: undefined };
+        const res = sanitizeDemoUrl(trimmed);
+        return res.valid
+          ? { valid: true, url: res.url }
+          : { valid: false, error: res.error || fallbackError };
+      };
+
+      const websiteCheck = sanitizeOptional(
+        input.websiteUrl,
+        'Please enter a valid project website URL'
+      );
+      if (!websiteCheck.valid) {
+        return { error: websiteCheck.error };
+      }
+
+      const githubCheck = sanitizeOptional(
+        input.githubUrl,
+        'Please enter a valid GitHub URL'
+      );
+      if (!githubCheck.valid) {
+        return { error: githubCheck.error };
+      }
+
       const currentGuest = guestRef.current;
+      const rawOwnerWebsite =
+        input.ownerWebsite !== undefined
+          ? input.ownerWebsite
+          : currentGuest.personalUrl;
+      const ownerWebsiteCheck = sanitizeOptional(
+        rawOwnerWebsite,
+        'Please enter a valid personal website URL'
+      );
+      if (!ownerWebsiteCheck.valid) {
+        return { error: ownerWebsiteCheck.error };
+      }
+
       const occupant = boothsRef.current.find(
         (b) => b.slotIndex === input.slotIndex
       );
@@ -1207,18 +1333,21 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         (input.ownerEmail ?? currentGuest.email)?.trim() || undefined;
       const ownerSocial =
         (input.ownerSocial ?? currentGuest.socialHandle)?.trim() || undefined;
+      const ownerWebsite = ownerWebsiteCheck.url;
 
-      // Sync optional builder name/email/social back to guest profile.
+      // Sync optional builder name/email/social/personalUrl back to guest profile.
       if (
         ownerName !== currentGuest.name ||
         ownerEmail !== currentGuest.email ||
-        ownerSocial !== currentGuest.socialHandle
+        ownerSocial !== currentGuest.socialHandle ||
+        ownerWebsite !== currentGuest.personalUrl
       ) {
         const updatedGuest: GuestProfile = {
           ...currentGuest,
           name: ownerName,
           email: ownerEmail,
           socialHandle: ownerSocial,
+          personalUrl: ownerWebsite,
         };
         guestRef.current = updatedGuest;
         setGuest(updatedGuest);
@@ -1242,11 +1371,14 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         ownerName,
         ownerEmail,
         ownerSocial,
+        ownerWebsite,
         ownerAvatar: guestRef.current.avatar,
         projectName,
         tagline: (input.tagline ?? '').trim(),
         tags: cleanedTags,
         demoUrl: sanitized.url,
+        websiteUrl: websiteCheck.url,
+        githubUrl: githubCheck.url,
         theme: input.theme || 'hacker-green',
         likesCount: isUpdatingExisting && occupant ? occupant.likesCount : 0,
         isDemo: false,
@@ -1290,6 +1422,9 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
             const remoteSaved = mapDbBooth(data as DbBoothRow);
             return finishBoothSave({
               ...remoteSaved,
+              websiteUrl: websiteCheck.url,
+              githubUrl: githubCheck.url,
+              ownerWebsite,
               media: cleanedMedia,
               highlights: cleanedHighlights,
             });
@@ -1426,7 +1561,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
 
   const getBoothById = useCallback(
     async (id: string): Promise<Booth | null> => {
-      if (!id) return null;
+      if (!id || RETIRED_BOOTH_IDS.has(id)) return null;
 
       if (isSupabaseConfigured && supabase) {
         try {

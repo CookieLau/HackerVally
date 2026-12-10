@@ -91,6 +91,10 @@ function parseStoredGuest(raw: string | null): GuestProfile | null {
         typeof parsed.socialHandle === 'string' && parsed.socialHandle.trim()
           ? parsed.socialHandle.trim()
           : undefined,
+      personalUrl:
+        typeof parsed.personalUrl === 'string' && parsed.personalUrl.trim()
+          ? parsed.personalUrl.trim()
+          : undefined,
       avatar: parsed.avatar,
     };
   } catch {
