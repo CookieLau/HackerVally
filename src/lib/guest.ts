@@ -83,7 +83,14 @@ function parseStoredGuest(raw: string | null): GuestProfile | null {
     return {
       id: parsed.id,
       name: parsed.name,
-      email: typeof parsed.email === 'string' && parsed.email.trim() ? parsed.email.trim() : undefined,
+      email:
+        typeof parsed.email === 'string' && parsed.email.trim()
+          ? parsed.email.trim()
+          : undefined,
+      socialHandle:
+        typeof parsed.socialHandle === 'string' && parsed.socialHandle.trim()
+          ? parsed.socialHandle.trim()
+          : undefined,
       avatar: parsed.avatar,
     };
   } catch {

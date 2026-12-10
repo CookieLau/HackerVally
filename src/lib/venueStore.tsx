@@ -29,11 +29,13 @@ import type {
   GuestProfile,
   OnlinePlayer,
   QuickEmoji,
+  VenueThemeId,
 } from '@/types';
 
 const BOOTHS_STORAGE_KEY = 'hv_booths';
 const LIKED_STORAGE_KEY = 'hv_liked';
 const COMMENTS_STORAGE_KEY = 'hv_comments';
+const VENUE_THEME_STORAGE_KEY = 'hv_venue_theme';
 const BROADCAST_CHANNEL_NAME = 'hackervally-venue';
 const PRESENCE_STALE_MS = 15_000;
 const EMOJI_TTL_MS = 3_000;
@@ -48,6 +50,8 @@ export interface PlayerPosition {
 export interface VenueContextValue {
   guest: GuestProfile;
   updateGuest: (partial: Partial<GuestProfile>) => void;
+  venueTheme: VenueThemeId;
+  setVenueTheme: (theme: VenueThemeId) => void;
   booths: Booth[];
   onlinePlayers: OnlinePlayer[];
   onlineCount: number;
@@ -79,6 +83,8 @@ export interface VenueContextValue {
   getBoothById: (id: string) => Promise<Booth | null>;
 }
 
+type DbOwnerAvatar = AvatarConfig & { socialHandle?: string };
+
 interface DbBoothRow {
   id: string;
   event_id: string;
@@ -86,7 +92,7 @@ interface DbBoothRow {
   owner_guest_id: string;
   owner_name: string;
   owner_email: string | null;
-  owner_avatar: AvatarConfig;
+  owner_avatar: DbOwnerAvatar;
   project_name: string;
   tagline: string;
   tags: string[] | null;
@@ -145,15 +151,77 @@ function slugify(value: string): string {
   return slug || 'project';
 }
 
+function isValidVenueTheme(value: unknown): value is VenueThemeId {
+  return (
+    value === 'neon-geek' ||
+    value === 'warm-daylight' ||
+    value === 'retro-pastel'
+  );
+}
+
+function getScatterSpawn(guestId: string): PlayerPosition {
+  let hash = 2166136261;
+  for (let i = 0; i < guestId.length; i += 1) {
+    hash ^= guestId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const normX = ((hash >>> 0) % 1000) / 1000;
+  const normY = (((hash >>> 10) ^ hash) >>> 0) % 1000 / 1000;
+  const offsetX = Math.round((normX * 2 - 1) * 130);
+  const offsetY = Math.round((normY * 2 - 1) * 36);
+  return {
+    x: LOBBY_SPAWN.x + offsetX,
+    y: LOBBY_SPAWN.y + offsetY,
+    facing: offsetX < 0 ? 'left' : 'right',
+    isMoving: false,
+  };
+}
+
+function packDbAvatar(avatar: AvatarConfig, socialHandle?: string): DbOwnerAvatar {
+  const cleanAvatar: AvatarConfig = {
+    skinColor: avatar.skinColor,
+    hairColor: avatar.hairColor,
+    hoodieColor: avatar.hoodieColor,
+    accessory: avatar.accessory,
+  };
+  const trimmedSocial = socialHandle?.trim();
+  return trimmedSocial
+    ? { ...cleanAvatar, socialHandle: trimmedSocial }
+    : cleanAvatar;
+}
+
+function unpackDbAvatar(raw: DbOwnerAvatar | null | undefined): {
+  avatar: AvatarConfig;
+  socialHandle?: string;
+} {
+  if (!raw) {
+    return { avatar: DEFAULT_AVATAR };
+  }
+  const avatar: AvatarConfig = {
+    skinColor: raw.skinColor ?? DEFAULT_AVATAR.skinColor,
+    hairColor: raw.hairColor ?? DEFAULT_AVATAR.hairColor,
+    hoodieColor: raw.hoodieColor ?? DEFAULT_AVATAR.hoodieColor,
+    accessory: raw.accessory ?? DEFAULT_AVATAR.accessory,
+  };
+  const socialHandle =
+    typeof raw.socialHandle === 'string' && raw.socialHandle.trim()
+      ? raw.socialHandle.trim()
+      : undefined;
+  return { avatar, socialHandle };
+}
+
 function mapDbBooth(row: DbBoothRow): Booth {
+  const seedFallback = SEED_DEMO_BOOTHS.find((s) => s.id === row.id);
+  const { avatar, socialHandle } = unpackDbAvatar(row.owner_avatar);
   return {
     id: row.id,
     eventId: row.event_id,
     slotIndex: row.slot_index,
     ownerGuestId: row.owner_guest_id,
     ownerName: row.owner_name,
-    ownerEmail: row.owner_email ?? undefined,
-    ownerAvatar: row.owner_avatar ?? DEFAULT_AVATAR,
+    ownerEmail: row.owner_email ?? seedFallback?.ownerEmail ?? undefined,
+    ownerSocial: socialHandle ?? seedFallback?.ownerSocial ?? undefined,
+    ownerAvatar: avatar,
     projectName: row.project_name,
     tagline: row.tagline ?? '',
     tags: Array.isArray(row.tags) ? row.tags : [],
@@ -174,7 +242,7 @@ function toDbBooth(booth: Booth): DbBoothRow {
     owner_guest_id: booth.ownerGuestId,
     owner_name: booth.ownerName,
     owner_email: booth.ownerEmail ?? null,
-    owner_avatar: booth.ownerAvatar,
+    owner_avatar: packDbAvatar(booth.ownerAvatar, booth.ownerSocial),
     project_name: booth.projectName,
     tagline: booth.tagline,
     tags: booth.tags,
@@ -294,11 +362,14 @@ function mergeBoothLists(...sources: Booth[][]): Booth[] {
           existing.id === booth.id
             ? Math.max(existing.likesCount, booth.likesCount)
             : booth.likesCount;
-        if (incomingTs >= existingTs) {
-          bySlot.set(booth.slotIndex, { ...booth, likesCount: mergedLikes });
-        } else {
-          bySlot.set(booth.slotIndex, { ...existing, likesCount: mergedLikes });
-        }
+        const primary = incomingTs >= existingTs ? booth : existing;
+        const secondary = incomingTs >= existingTs ? existing : booth;
+        bySlot.set(booth.slotIndex, {
+          ...primary,
+          ownerEmail: primary.ownerEmail ?? secondary.ownerEmail,
+          ownerSocial: primary.ownerSocial ?? secondary.ownerSocial,
+          likesCount: mergedLikes,
+        });
       }
     }
   }
@@ -325,6 +396,7 @@ const VenueContext = createContext<VenueContextValue | null>(null);
 
 export function VenueProvider({ children }: { children: React.ReactNode }) {
   const [guest, setGuest] = useState<GuestProfile>(INITIAL_GUEST);
+  const [venueTheme, setVenueThemeState] = useState<VenueThemeId>('neon-geek');
   const [booths, setBooths] = useState<Booth[]>(SEED_DEMO_BOOTHS);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayer[]>([]);
   const [myPosition, setMyPositionState] =
@@ -349,6 +421,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
   const myPositionRef = useRef<PlayerPosition>(myPosition);
   myPositionRef.current = myPosition;
 
+  const hasMovedManuallyRef = useRef<boolean>(false);
   const likedRef = useRef<Set<string>>(new Set());
   const channelRef = useRef<BroadcastChannel | null>(null);
   const supabaseChannelRef = useRef<ReturnType<
@@ -357,6 +430,35 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
   const remotePlayersRef = useRef<Map<string, OnlinePlayer>>(new Map());
   const lastBroadcastPosAtRef = useRef<number>(0);
   const hydratedRef = useRef<boolean>(false);
+
+  const buildOnlinePlayer = useCallback(
+    (overridePos?: PlayerPosition): OnlinePlayer => {
+      const g = guestRef.current;
+      const pos = overridePos ?? myPositionRef.current;
+      return {
+        guestId: g.id,
+        name: g.name,
+        email: g.email,
+        socialHandle: g.socialHandle,
+        avatar: g.avatar,
+        x: pos.x,
+        y: pos.y,
+        facing: pos.facing,
+        isMoving: pos.isMoving,
+        lastSeen: Date.now(),
+      };
+    },
+    []
+  );
+
+  const setVenueTheme = useCallback((theme: VenueThemeId) => {
+    setVenueThemeState(theme);
+    try {
+      window.localStorage.setItem(VENUE_THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage errors.
+    }
+  }, []);
 
   const syncOnlinePlayersState = useCallback(() => {
     const now = Date.now();
@@ -391,8 +493,17 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
     setEmojiBursts((prev) => [...prev.slice(-40), burst]);
   }, []);
 
-  // Hydrate guest, localStorage caches, Supabase initial data, and Realtime/BroadcastChannel sync.
+  // Hydrate guest, venue theme, localStorage caches, Supabase initial data, and Realtime/BroadcastChannel sync.
   useEffect(() => {
+    try {
+      const savedTheme = window.localStorage.getItem(VENUE_THEME_STORAGE_KEY);
+      if (isValidVenueTheme(savedTheme)) {
+        setVenueThemeState(savedTheme);
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+
     const localGuest = getOrCreateGuest();
     guestRef.current = localGuest;
     setGuest(localGuest);
@@ -411,6 +522,20 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
     boothsRef.current = initialMerged;
     setBooths(initialMerged);
     writeStoredBooths(initialMerged);
+
+    const initialOwnBooth = initialMerged.find(
+      (b) => !b.isDemo && b.ownerGuestId === localGuest.id
+    );
+    const spawnPos: PlayerPosition = initialOwnBooth
+      ? {
+          x: getBoothRect(initialOwnBooth.slotIndex).standX,
+          y: getBoothRect(initialOwnBooth.slotIndex).standY,
+          facing: 'right',
+          isMoving: false,
+        }
+      : getScatterSpawn(localGuest.id);
+    myPositionRef.current = spawnPos;
+    setMyPositionState(spawnPos);
     hydratedRef.current = true;
 
     let isMounted = true;
@@ -435,6 +560,32 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
             boothsRef.current = merged;
             setBooths(merged);
             writeStoredBooths(merged);
+
+            if (!hasMovedManuallyRef.current) {
+              const dbOwnBooth = merged.find(
+                (b) => !b.isDemo && b.ownerGuestId === localGuest.id
+              );
+              if (dbOwnBooth) {
+                const rect = getBoothRect(dbOwnBooth.slotIndex);
+                const homePos: PlayerPosition = {
+                  x: rect.standX,
+                  y: rect.standY,
+                  facing: 'right',
+                  isMoving: false,
+                };
+                myPositionRef.current = homePos;
+                setMyPositionState(homePos);
+                const player = buildOnlinePlayer(homePos);
+                postBroadcast({
+                  type: 'presence',
+                  tabId: tabIdRef.current,
+                  player,
+                });
+                if (supabaseChannelRef.current) {
+                  void supabaseChannelRef.current.track(player);
+                }
+              }
+            }
           }
 
           const { data: dbLikes, error: likesErr } = await supabase
@@ -463,17 +614,6 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
     if (typeof BroadcastChannel !== 'undefined') {
       const bc = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
       channelRef.current = bc;
-
-      const buildSelfPlayer = (): OnlinePlayer => ({
-        guestId: guestRef.current.id,
-        name: guestRef.current.name,
-        avatar: guestRef.current.avatar,
-        x: myPositionRef.current.x,
-        y: myPositionRef.current.y,
-        facing: myPositionRef.current.facing,
-        isMoving: myPositionRef.current.isMoving,
-        lastSeen: Date.now(),
-      });
 
       bc.onmessage = (event: MessageEvent<VenueBroadcastMessage>) => {
         const msg = event.data;
@@ -523,7 +663,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
       bc.postMessage({
         type: 'presence',
         tabId: tabIdRef.current,
-        player: buildSelfPlayer(),
+        player: buildOnlinePlayer(),
       } satisfies VenueBroadcastMessage);
     }
 
@@ -617,35 +757,16 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         )
         .subscribe((status) => {
           if (status === 'SUBSCRIBED') {
-            void channel.track({
-              guestId: guestRef.current.id,
-              name: guestRef.current.name,
-              avatar: guestRef.current.avatar,
-              x: myPositionRef.current.x,
-              y: myPositionRef.current.y,
-              facing: myPositionRef.current.facing,
-              isMoving: myPositionRef.current.isMoving,
-              lastSeen: Date.now(),
-            });
+            void channel.track(buildOnlinePlayer());
           }
         });
     }
 
     const heartbeatTimer = window.setInterval(() => {
-      const player: OnlinePlayer = {
-        guestId: guestRef.current.id,
-        name: guestRef.current.name,
-        avatar: guestRef.current.avatar,
-        x: myPositionRef.current.x,
-        y: myPositionRef.current.y,
-        facing: myPositionRef.current.facing,
-        isMoving: myPositionRef.current.isMoving,
-        lastSeen: Date.now(),
-      };
       postBroadcast({
         type: 'presence',
         tabId: tabIdRef.current,
-        player,
+        player: buildOnlinePlayer(),
       });
       syncOnlinePlayersState();
     }, 4_000);
@@ -667,7 +788,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         supabaseChannelRef.current = null;
       }
     };
-  }, [postBroadcast, pushEmojiBurst, syncOnlinePlayersState]);
+  }, [buildOnlinePlayer, postBroadcast, pushEmojiBurst, syncOnlinePlayersState]);
 
   // Periodically expire finished emoji bursts.
   useEffect(() => {
@@ -693,6 +814,10 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
           partial.email !== undefined
             ? partial.email.trim() || undefined
             : current.email,
+        socialHandle:
+          partial.socialHandle !== undefined
+            ? partial.socialHandle.trim() || undefined
+            : current.socialHandle,
         avatar: partial.avatar ? { ...partial.avatar } : current.avatar,
       };
       guestRef.current = next;
@@ -711,6 +836,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
                 ...b,
                 ownerName: next.name,
                 ownerEmail: next.email,
+                ownerSocial: next.socialHandle,
                 ownerAvatar: next.avatar,
                 updatedAt: nowIso,
               }
@@ -735,7 +861,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
                     .update({
                       owner_name: b.ownerName,
                       owner_email: b.ownerEmail ?? null,
-                      owner_avatar: b.ownerAvatar,
+                      owner_avatar: packDbAvatar(b.ownerAvatar, b.ownerSocial),
                       updated_at: b.updatedAt,
                     })
                     .eq('id', b.id);
@@ -748,22 +874,13 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const player: OnlinePlayer = {
-        guestId: next.id,
-        name: next.name,
-        avatar: next.avatar,
-        x: myPositionRef.current.x,
-        y: myPositionRef.current.y,
-        facing: myPositionRef.current.facing,
-        isMoving: myPositionRef.current.isMoving,
-        lastSeen: Date.now(),
-      };
+      const player = buildOnlinePlayer();
       postBroadcast({ type: 'presence', tabId: tabIdRef.current, player });
       if (supabaseChannelRef.current) {
         void supabaseChannelRef.current.track(player);
       }
     },
-    [postBroadcast]
+    [buildOnlinePlayer, postBroadcast]
   );
 
   const setMyPosition = useCallback(
@@ -773,6 +890,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
       facing: 'left' | 'right',
       isMoving: boolean
     ) => {
+      hasMovedManuallyRef.current = true;
       const next: PlayerPosition = { x, y, facing, isMoving };
       myPositionRef.current = next;
       setMyPositionState(next);
@@ -780,16 +898,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
       const now = Date.now();
       if (!isMoving || now - lastBroadcastPosAtRef.current >= 65) {
         lastBroadcastPosAtRef.current = now;
-        const player: OnlinePlayer = {
-          guestId: guestRef.current.id,
-          name: guestRef.current.name,
-          avatar: guestRef.current.avatar,
-          x,
-          y,
-          facing,
-          isMoving,
-          lastSeen: now,
-        };
+        const player = buildOnlinePlayer(next);
         postBroadcast({ type: 'presence', tabId: tabIdRef.current, player });
         if (supabaseChannelRef.current) {
           void supabaseChannelRef.current.send({
@@ -800,7 +909,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [postBroadcast]
+    [buildOnlinePlayer, postBroadcast]
   );
 
   const hasLikedBooth = useCallback(
@@ -958,16 +1067,20 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         (input.ownerName ?? currentGuest.name).trim() || currentGuest.name;
       const ownerEmail =
         (input.ownerEmail ?? currentGuest.email)?.trim() || undefined;
+      const ownerSocial =
+        (input.ownerSocial ?? currentGuest.socialHandle)?.trim() || undefined;
 
-      // Sync optional builder name/email back to guest profile.
+      // Sync optional builder name/email/social back to guest profile.
       if (
         ownerName !== currentGuest.name ||
-        ownerEmail !== currentGuest.email
+        ownerEmail !== currentGuest.email ||
+        ownerSocial !== currentGuest.socialHandle
       ) {
         const updatedGuest: GuestProfile = {
           ...currentGuest,
           name: ownerName,
           email: ownerEmail,
+          socialHandle: ownerSocial,
         };
         guestRef.current = updatedGuest;
         setGuest(updatedGuest);
@@ -987,6 +1100,7 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         ownerGuestId: currentGuest.id,
         ownerName,
         ownerEmail,
+        ownerSocial,
         ownerAvatar: guestRef.current.avatar,
         projectName,
         tagline: (input.tagline ?? '').trim(),
@@ -997,6 +1111,23 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
         isDemo: false,
         createdAt: isUpdatingExisting && occupant ? occupant.createdAt : nowIso,
         updatedAt: nowIso,
+      };
+
+      const finishBoothSave = (savedBooth: Booth): { booth: Booth } => {
+        setBooths((prev) => {
+          const next = mergeBoothLists(prev, [savedBooth]);
+          boothsRef.current = next;
+          writeStoredBooths(next);
+          return next;
+        });
+        postBroadcast({
+          type: 'booth-upsert',
+          tabId: tabIdRef.current,
+          booth: savedBooth,
+        });
+        const rect = getBoothRect(savedBooth.slotIndex);
+        setMyPosition(rect.standX, rect.standY, 'right', false);
+        return { booth: savedBooth };
       };
 
       if (isSupabaseConfigured && supabase) {
@@ -1013,39 +1144,16 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
             }
             // Fall through to localStorage + BroadcastChannel if table/schema or network is unavailable.
           } else if (data) {
-            const saved = mapDbBooth(data as DbBoothRow);
-            setBooths((prev) => {
-              const next = mergeBoothLists(prev, [saved]);
-              boothsRef.current = next;
-              writeStoredBooths(next);
-              return next;
-            });
-            postBroadcast({
-              type: 'booth-upsert',
-              tabId: tabIdRef.current,
-              booth: saved,
-            });
-            return { booth: saved };
+            return finishBoothSave(mapDbBooth(data as DbBoothRow));
           }
         } catch {
           // Fall through to localStorage + BroadcastChannel on network/client failure.
         }
       }
 
-      setBooths((prev) => {
-        const next = mergeBoothLists(prev, [booth]);
-        boothsRef.current = next;
-        writeStoredBooths(next);
-        return next;
-      });
-      postBroadcast({
-        type: 'booth-upsert',
-        tabId: tabIdRef.current,
-        booth,
-      });
-      return { booth };
+      return finishBoothSave(booth);
     },
-    [postBroadcast]
+    [postBroadcast, setMyPosition]
   );
 
   const loadComments = useCallback(async (boothId: string): Promise<void> => {
@@ -1215,6 +1323,8 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
     () => ({
       guest,
       updateGuest,
+      venueTheme,
+      setVenueTheme,
       booths,
       onlinePlayers,
       onlineCount,
@@ -1235,6 +1345,8 @@ export function VenueProvider({ children }: { children: React.ReactNode }) {
     [
       guest,
       updateGuest,
+      venueTheme,
+      setVenueTheme,
       booths,
       onlinePlayers,
       onlineCount,
