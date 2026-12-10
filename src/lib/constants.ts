@@ -1,0 +1,257 @@
+import type { AvatarAccessory, Booth, BoothThemeId, QuickEmoji } from '@/types';
+
+export const EVENT_CONFIG = {
+  id: 'supabase-builder-day-sg',
+  slug: 'supabase-builder-day-sg',
+  name: 'Supabase Builder Day · Singapore',
+  venue: 'Lorong AI @ One-North',
+  sponsors: ['Supabase', 'Codex', 'Stripe'] as const,
+  accessMode: 'open' as const,
+};
+
+export const WORLD_WIDTH = 1440;
+export const WORLD_HEIGHT = 1120;
+
+export const STAGE_RECT = {
+  x: 340,
+  y: 36,
+  w: 760,
+  h: 176,
+};
+
+export const LOBBY_SPAWN = {
+  x: WORLD_WIDTH / 2,
+  y: 310,
+};
+
+export const BOOTH_ROWS = 4;
+export const BOOTH_COLS = 6;
+export const TOTAL_BOOTHS = BOOTH_ROWS * BOOTH_COLS;
+
+const GRID_START_X = 110;
+const GRID_START_Y = 390;
+const BOOTH_W = 186;
+const BOOTH_H = 136;
+const BOOTH_GAP_X = 24;
+const BOOTH_GAP_Y = 34;
+
+export interface BoothRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  centerX: number;
+  centerY: number;
+  standX: number;
+  standY: number;
+}
+
+export function getBoothRect(slotIndex: number): BoothRect {
+  const clamped = Math.max(0, Math.min(TOTAL_BOOTHS - 1, slotIndex));
+  const row = Math.floor(clamped / BOOTH_COLS);
+  const col = clamped % BOOTH_COLS;
+  const x = GRID_START_X + col * (BOOTH_W + BOOTH_GAP_X);
+  const y = GRID_START_Y + row * (BOOTH_H + BOOTH_GAP_Y);
+  return {
+    x,
+    y,
+    w: BOOTH_W,
+    h: BOOTH_H,
+    centerX: x + BOOTH_W / 2,
+    centerY: y + BOOTH_H / 2,
+    standX: x + 28,
+    standY: y + BOOTH_H + 14,
+  };
+}
+
+export interface BoothThemePalette {
+  id: BoothThemeId;
+  labelEn: string;
+  labelZh: string;
+  primary: string;
+  secondary: string;
+  bg: string;
+  border: string;
+  glow: string;
+}
+
+export const BOOTH_THEMES: Record<BoothThemeId, BoothThemePalette> = {
+  'hacker-green': {
+    id: 'hacker-green',
+    labelEn: 'Hacker Green',
+    labelZh: '黑客绿',
+    primary: '#22c55e',
+    secondary: '#86efac',
+    bg: '#091f14',
+    border: '#22c55e',
+    glow: 'rgba(34, 197, 94, 0.35)',
+  },
+  'fintech-purple': {
+    id: 'fintech-purple',
+    labelEn: 'Fintech Purple',
+    labelZh: '金融紫',
+    primary: '#a855f7',
+    secondary: '#d8b4fe',
+    bg: '#190d29',
+    border: '#a855f7',
+    glow: 'rgba(168, 85, 247, 0.35)',
+  },
+  'cyber-orange': {
+    id: 'cyber-orange',
+    labelEn: 'Cyber Orange',
+    labelZh: '赛博橙',
+    primary: '#f97316',
+    secondary: '#fdba74',
+    bg: '#241206',
+    border: '#f97316',
+    glow: 'rgba(249, 115, 22, 0.35)',
+  },
+  'neon-pink': {
+    id: 'neon-pink',
+    labelEn: 'Neon Pink',
+    labelZh: '霓虹粉',
+    primary: '#ec4899',
+    secondary: '#f9a8d4',
+    bg: '#260b1b',
+    border: '#ec4899',
+    glow: 'rgba(236, 72, 153, 0.35)',
+  },
+};
+
+export const SKIN_PALETTE = [
+  '#ffdbac',
+  '#f1c27d',
+  '#e0ac69',
+  '#c68642',
+  '#8d5524',
+  '#5c3824',
+];
+
+export const HAIR_PALETTE = [
+  '#0f172a',
+  '#3b2314',
+  '#78350f',
+  '#facc15',
+  '#f97316',
+  '#ec4899',
+  '#38bdf8',
+  '#e2e8f0',
+];
+
+export const HOODIE_PALETTE = [
+  '#22c55e',
+  '#0ea5e9',
+  '#a855f7',
+  '#f97316',
+  '#ec4899',
+  '#ef4444',
+  '#eab308',
+  '#334155',
+];
+
+export const ACCESSORIES: { id: AvatarAccessory; labelEn: string; labelZh: string }[] = [
+  { id: 'none', labelEn: 'None', labelZh: '无配饰' },
+  { id: 'glasses', labelEn: 'Geek Glasses', labelZh: '极客眼镜' },
+  { id: 'cap', labelEn: 'Hacker Cap', labelZh: '鸭舌帽' },
+  { id: 'headphones', labelEn: 'Headphones', labelZh: '头戴耳机' },
+  { id: 'crown', labelEn: 'Pixel Crown', labelZh: '像素皇冠' },
+];
+
+export const QUICK_EMOJIS: QuickEmoji[] = ['🔥', '🚀', '🤯', '💚', '👏'];
+
+const NOW_ISO = '2026-12-10T11:00:00.000Z';
+
+export const SEED_DEMO_BOOTHS: Booth[] = [
+  {
+    id: 'demo-hackervally',
+    eventId: EVENT_CONFIG.id,
+    slotIndex: 0,
+    ownerGuestId: 'demo-host-1',
+    ownerName: 'Lorong Host',
+    ownerAvatar: {
+      skinColor: '#f1c27d',
+      hairColor: '#0f172a',
+      hoodieColor: '#22c55e',
+      accessory: 'glasses',
+    },
+    projectName: 'HackerVally',
+    tagline:
+      'Live pixel expo hall & permanent builder archive for Supabase Builder Day.',
+    tags: ['Pixel World', 'Realtime', 'Next.js'],
+    demoUrl: 'https://supabase.com',
+    theme: 'hacker-green',
+    likesCount: 18,
+    isDemo: true,
+    createdAt: NOW_ISO,
+    updatedAt: NOW_ISO,
+  },
+  {
+    id: 'demo-supapulse',
+    eventId: EVENT_CONFIG.id,
+    slotIndex: 1,
+    ownerGuestId: 'demo-host-2',
+    ownerName: 'SupaBot#01',
+    ownerAvatar: {
+      skinColor: '#ffdbac',
+      hairColor: '#f97316',
+      hoodieColor: '#0ea5e9',
+      accessory: 'headphones',
+    },
+    projectName: 'SupaPulse Realtime',
+    tagline:
+      'Sub-50ms Postgres change-data-capture telemetry for distributed edge apps.',
+    tags: ['Supabase', 'Realtime', 'Postgres'],
+    demoUrl: 'https://supabase.com/realtime',
+    theme: 'cyber-orange',
+    likesCount: 14,
+    isDemo: true,
+    createdAt: NOW_ISO,
+    updatedAt: NOW_ISO,
+  },
+  {
+    id: 'demo-codex-pilot',
+    eventId: EVENT_CONFIG.id,
+    slotIndex: 2,
+    ownerGuestId: 'demo-host-3',
+    ownerName: 'CodexRunner',
+    ownerAvatar: {
+      skinColor: '#c68642',
+      hairColor: '#0f172a',
+      hoodieColor: '#a855f7',
+      accessory: 'cap',
+    },
+    projectName: 'Codex Pair Pilot',
+    tagline:
+      'Autonomous spec-to-PR coding agent tuned for 90-minute hackathon sprints.',
+    tags: ['Codex', 'Agents', 'DevTools'],
+    demoUrl: 'https://openai.com/codex',
+    theme: 'fintech-purple',
+    likesCount: 11,
+    isDemo: true,
+    createdAt: NOW_ISO,
+    updatedAt: NOW_ISO,
+  },
+  {
+    id: 'demo-stripe-split',
+    eventId: EVENT_CONFIG.id,
+    slotIndex: 3,
+    ownerGuestId: 'demo-host-4',
+    ownerName: 'PayCraft#88',
+    ownerAvatar: {
+      skinColor: '#8d5524',
+      hairColor: '#facc15',
+      hoodieColor: '#ec4899',
+      accessory: 'crown',
+    },
+    projectName: 'Stripe Tap Split',
+    tagline:
+      'One-tap prize & API credit splitting for hackathon teams across ASEAN.',
+    tags: ['Stripe', 'Fintech', 'Payments'],
+    demoUrl: 'https://stripe.com',
+    theme: 'neon-pink',
+    likesCount: 9,
+    isDemo: true,
+    createdAt: NOW_ISO,
+    updatedAt: NOW_ISO,
+  },
+];
