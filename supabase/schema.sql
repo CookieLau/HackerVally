@@ -145,7 +145,7 @@ insert into booths (
   'HackerVally',
   'Multiplayer 2D pixel hackathon venue & App Store-style project archive built live at Lorong AI.',
   array['Next.js', 'Supabase', 'Pixel World'],
-  'https://github.com/CookieLau/HackerVally',
+  'https://hacker-vally.vercel.app/',
   'hacker-green',
   24,
   false

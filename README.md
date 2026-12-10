@@ -3,6 +3,9 @@
 > **A multiplayer 2D pixel hackathon venue & permanent App Store-style project archive.**  
 > Debuted live at **Supabase Builder Day · Singapore** (`Lorong AI @ One-North`).
 
+**Live Venue:** [https://hacker-vally.vercel.app/](https://hacker-vally.vercel.app/) · **#01 Showcase Card:** [https://hacker-vally.vercel.app/booth/quqi-hackervally](https://hacker-vally.vercel.app/booth/quqi-hackervally)
+
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-hacker--vally.vercel.app-22c55e?logo=vercel&logoColor=white)](https://hacker-vally.vercel.app/)
 ![Next.js 15](https://img.shields.io/badge/Next.js-15-black?logo=next.js)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%26%20Realtime-3ECF8E?logo=supabase&logoColor=white)
@@ -76,4 +79,6 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Deploy on Vercel
 
-This repo includes [`vercel.json`](./vercel.json) preconfigured for Next.js (`sin1` region). Import the repository on Vercel, set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and deploy.
+Live production deployment: **[https://hacker-vally.vercel.app/](https://hacker-vally.vercel.app/)**
+
+This repo includes [`vercel.json`](./vercel.json) preconfigured for Next.js (`sin1` region). To deploy your own instance, import the repository on Vercel, set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and deploy.

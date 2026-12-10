@@ -305,7 +305,7 @@ export const SEED_DEMO_BOOTHS: Booth[] = [
     tagline:
       'Multiplayer 2D pixel hackathon venue & App Store-style project archive built live at Lorong AI.',
     tags: ['Next.js', 'Supabase', 'Pixel World'],
-    demoUrl: 'https://github.com/CookieLau/HackerVally',
+    demoUrl: 'https://hacker-vally.vercel.app/',
     websiteUrl: 'https://supabase.com/builderday/city/singapore',
     githubUrl: 'https://github.com/CookieLau/HackerVally',
     theme: 'hacker-green',
