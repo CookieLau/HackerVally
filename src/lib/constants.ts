@@ -31,6 +31,7 @@ export const LOBBY_SPAWN = {
 };
 
 export const BOOTH_ROWS = 4;
+export const MIN_BOOTH_ROWS = 4;
 export const BOOTH_COLS = 6;
 export const TOTAL_BOOTHS = BOOTH_ROWS * BOOTH_COLS;
 
@@ -40,6 +41,29 @@ const BOOTH_W = 186;
 const BOOTH_H = 136;
 const BOOTH_GAP_X = 24;
 const BOOTH_GAP_Y = 34;
+
+/**
+ * Dynamically expands the expo grid in full rows of 6 so there is always
+ * at least one open row available — supports 100+ projects seamlessly.
+ */
+export function getDynamicBoothCount(booths: Pick<Booth, 'slotIndex'>[]): number {
+  const maxSlot = booths.reduce((max, b) => Math.max(max, b.slotIndex), -1);
+  const highestIndex = Math.max(maxSlot, booths.length - 1);
+  // Keep at least 1 extra row (6 open slots) beyond the highest occupied/counted slot
+  const rowsNeeded = Math.max(
+    MIN_BOOTH_ROWS,
+    Math.floor(highestIndex / BOOTH_COLS) + 2
+  );
+  return rowsNeeded * BOOTH_COLS;
+}
+
+export function getWorldHeight(totalBooths: number): number {
+  const rows = Math.max(MIN_BOOTH_ROWS, Math.ceil(totalBooths / BOOTH_COLS));
+  return Math.max(
+    WORLD_HEIGHT,
+    GRID_START_Y + rows * (BOOTH_H + BOOTH_GAP_Y) + 140
+  );
+}
 
 export interface BoothRect {
   x: number;
@@ -53,9 +77,9 @@ export interface BoothRect {
 }
 
 export function getBoothRect(slotIndex: number): BoothRect {
-  const clamped = Math.max(0, Math.min(TOTAL_BOOTHS - 1, slotIndex));
-  const row = Math.floor(clamped / BOOTH_COLS);
-  const col = clamped % BOOTH_COLS;
+  const safeIndex = Math.max(0, slotIndex);
+  const row = Math.floor(safeIndex / BOOTH_COLS);
+  const col = safeIndex % BOOTH_COLS;
   const x = GRID_START_X + col * (BOOTH_W + BOOTH_GAP_X);
   const y = GRID_START_Y + row * (BOOTH_H + BOOTH_GAP_Y);
   return {

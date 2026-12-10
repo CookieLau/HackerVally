@@ -5,8 +5,9 @@ import AvatarModal from '@/components/AvatarModal';
 import BoothDetailDrawer from '@/components/BoothDetailDrawer';
 import BoothEditModal from '@/components/BoothEditModal';
 import DirectoryDrawer from '@/components/DirectoryDrawer';
-import HudOverlay from '@/components/HudOverlay';
+import { HudBottomBar, HudTopBar } from '@/components/HudOverlay';
 import VenueCanvas from '@/components/VenueCanvas';
+import { VENUE_THEMES } from '@/lib/constants';
 import { useI18n } from '@/lib/i18n';
 import { useVenue } from '@/lib/venueStore';
 import type { Booth } from '@/types';
@@ -22,12 +23,14 @@ export default function HomePage() {
     emojiBursts,
     getMyBooth,
     getFirstEmptySlot,
+    venueTheme,
   } = useVenue();
 
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
   const [focusSlot, setFocusSlot] = useState<number | null>(null);
+  const [returnToSlot, setReturnToSlot] = useState<number | null>(null);
   const [detailBoothId, setDetailBoothId] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<{
     slotIndex: number;
@@ -98,7 +101,11 @@ export default function HomePage() {
   const handleBoothSaved = useCallback((saved: Booth) => {
     setEditTarget(null);
     setSelectedSlot(saved.slotIndex);
-    setFocusSlot(saved.slotIndex);
+    setFocusSlot(null);
+    setReturnToSlot(saved.slotIndex);
+    setTimeout(() => {
+      setReturnToSlot((prev) => (prev === saved.slotIndex ? null : prev));
+    }, 80);
     setDetailBoothId(saved.id);
   }, []);
 
@@ -110,33 +117,44 @@ export default function HomePage() {
     setDetailBoothId(booth.id);
   }, []);
 
-  return (
-    <main className="relative w-screen h-screen overflow-hidden bg-[#090d12] select-none">
-      <VenueCanvas
-        lang={lang}
-        guest={guest}
-        booths={booths}
-        onlinePlayers={onlinePlayers}
-        myPosition={myPosition}
-        emojiBursts={emojiBursts}
-        selectedSlot={selectedSlot}
-        onMove={setMyPosition}
-        onSelectSlot={handleSelectSlot}
-        onOpenAvatar={() => setAvatarOpen(true)}
-        focusSlot={focusSlot}
-      />
+  const themeSpec = VENUE_THEMES[venueTheme] ?? VENUE_THEMES['neon-geek'];
 
-      <HudOverlay
+  return (
+    <main
+      className="flex h-screen w-screen flex-col overflow-hidden select-none"
+      style={{ backgroundColor: themeSpec.floorBg }}
+    >
+      <HudTopBar
         onOpenAvatar={() => setAvatarOpen(true)}
         onOpenMyBooth={handleOpenMyBooth}
         onOpenDirectory={() => setDirectoryOpen(true)}
       />
 
-      {notice && (
-        <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-50 rounded-xl border border-amber-400/50 bg-slate-900/95 px-4 py-2 text-xs sm:text-sm font-medium text-amber-200 shadow-lg backdrop-blur">
-          {notice}
-        </div>
-      )}
+      <div className="relative flex-1 min-h-0 overflow-hidden">
+        <VenueCanvas
+          lang={lang}
+          venueTheme={venueTheme}
+          guest={guest}
+          booths={booths}
+          onlinePlayers={onlinePlayers}
+          myPosition={myPosition}
+          emojiBursts={emojiBursts}
+          selectedSlot={selectedSlot}
+          onMove={setMyPosition}
+          onSelectSlot={handleSelectSlot}
+          onOpenAvatar={() => setAvatarOpen(true)}
+          focusSlot={focusSlot}
+          returnToSlot={returnToSlot}
+        />
+
+        <HudBottomBar />
+
+        {notice && (
+          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-xl border border-amber-400/50 bg-slate-900/95 px-4 py-2 text-xs sm:text-sm font-medium text-amber-200 shadow-lg backdrop-blur">
+            {notice}
+          </div>
+        )}
+      </div>
 
       <AvatarModal isOpen={avatarOpen} onClose={() => setAvatarOpen(false)} />
 

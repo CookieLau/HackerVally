@@ -24,11 +24,11 @@ create table if not exists event_allowlist (
   unique (event_id, email)
 );
 
--- 3. Expo Booths table (4x6 = 24 standard slots per event)
+-- 3. Expo Booths table (starts at 4x6 = 24 slots, auto-expands infinitely for 100+ projects)
 create table if not exists booths (
   id text primary key,
   event_id text not null default 'supabase-builder-day-sg',
-  slot_index integer not null check (slot_index >= 0 and slot_index < 24),
+  slot_index integer not null check (slot_index >= 0),
   owner_guest_id text not null,
   owner_name text not null,
   owner_email text,
