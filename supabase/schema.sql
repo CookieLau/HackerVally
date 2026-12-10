@@ -95,6 +95,12 @@ create policy "Public read booth_likes" on booth_likes for select using (true);
 drop policy if exists "Public insert booth_likes" on booth_likes;
 create policy "Public insert booth_likes" on booth_likes for insert with check (true);
 
+-- Explicit table grants required for PostgREST anon/authenticated access
+grant usage on schema public to anon, authenticated;
+grant select on public.events to anon, authenticated;
+grant select, insert, update on public.booths to anon, authenticated;
+grant select, insert on public.comments, public.booth_likes to anon, authenticated;
+
 -- Realtime publications
 do $$
 begin
