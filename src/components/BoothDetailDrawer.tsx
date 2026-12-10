@@ -93,6 +93,7 @@ function isSafeMediaUrl(url: string, type: BoothMediaItem['type']): boolean {
   if (type === 'image' && /^data:image\//i.test(trimmed)) return true;
   if (type === 'video' && /^data:video\//i.test(trimmed)) return true;
   if (/^blob:/i.test(trimmed)) return true;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
   return /^https?:\/\//i.test(trimmed);
 }
 

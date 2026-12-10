@@ -42,6 +42,7 @@ function isSafeMediaUrl(raw: string, kind: 'image' | 'video'): boolean {
   if (kind === 'video' && /^data:video\/(mp4|webm|quicktime|ogg)[;,]/i.test(trimmed)) {
     return true;
   }
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
   return sanitizeDemoUrl(trimmed).valid;
 }
 
